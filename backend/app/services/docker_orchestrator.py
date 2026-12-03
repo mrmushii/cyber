@@ -84,23 +84,31 @@ class LabOrchestrator:
             ab_img = ATTACKBOX_IMAGE_MAP.get(attackbox_type, ATTACKBOX_IMAGE_MAP["terminal"])
             ab_mem = "2560m" if attackbox_type == "desktop" else "512m"
             ab_port = "6901" if attackbox_type == "desktop" else "7681"
-            ab_container = client.containers.run(
-                ab_img,
-                name=f"cv_attackbox_{instance_id}",
-                detach=True,
-                network=network_name,
-                environment={"TARGET_IP": target_ip},
-                mem_limit=ab_mem,
-                nano_cpus=1_000_000_000,
-                pids_limit=256,
-                privileged=False,
-                labels={
-                    "traefik.enable": "true",
-                    f"traefik.http.routers.lab-{instance_id}.rule": f"Host(`lab-{instance_id}.localhost`)",
-                    f"traefik.http.routers.lab-{instance_id}.middlewares": "lab-forward-auth@file",
-                    f"traefik.http.services.lab-{instance_id}.loadbalancer.server.port": ab_port,
-                },
-            )
+            ab_env = {"TARGET_IP": target_ip}
+            ab_labels = {
+                "traefik.enable": "true",
+                f"traefik.http.routers.lab-{instance_id}.rule": f"Host(`lab-{instance_id}.localhost`)",
+                f"traefik.http.routers.lab-{instance_id}.middlewares": "lab-forward-auth@file",
+                f"traefik.http.services.lab-{instance_id}.loadbalancer.server.port": ab_port,
+            }
+            ab_kwargs: dict = {
+                "name": f"cv_attackbox_{instance_id}",
+                "detach": True,
+                "network": network_name,
+                "environment": ab_env,
+                "mem_limit": ab_mem,
+                "nano_cpus": 1_000_000_000,
+                "pids_limit": 256,
+                "privileged": False,
+                "labels": ab_labels,
+            }
+            if attackbox_type == "desktop":
+                ab_env["VNC_PW"] = "cyberverse"
+                ab_kwargs["shm_size"] = "512m"
+                ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.server.scheme"] = "https"
+                ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.serversTransport"] = "kasm-insecure@file"
+
+            ab_container = client.containers.run(ab_img, **ab_kwargs)
             # Attach AttackBox to lab_ingress_net so Traefik can reach it while target remains isolated
             ingress_net = os.getenv("LAB_INGRESS_NETWORK", "lab_ingress_net")
             try:

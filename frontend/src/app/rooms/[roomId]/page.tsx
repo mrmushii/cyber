@@ -327,7 +327,10 @@ export default function RoomSplitScreenPage() {
                   <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
                   <span className="text-emerald-300">Target IP: {room.active_lab.target_ip}</span>
                   <span className="text-slate-500">|</span>
-                  <span className="text-slate-400">Mode: {room.active_lab.attackbox_type}</span>
+                  <span className="text-slate-400">
+                    Mode: {room.active_lab.attackbox_type}
+                    {room.active_lab.attackbox_type === "desktop" ? " (kasm_user / cyberverse)" : ""}
+                  </span>
                 </div>
                 <div className="flex items-center gap-2">
                   <button

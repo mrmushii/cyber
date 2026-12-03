@@ -1,4 +1,8 @@
 http:
+  serversTransports:
+    kasm-insecure:
+      insecureSkipVerify: true
+
   middlewares:
     lab-forward-auth:
       forwardAuth:
