@@ -1,0 +1,20 @@
+# Python / Backend
+backend/.venv/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+backend/uploads/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+npm-debug.log*
+
+# Secrets / Env
+.env
+.env.local
+
+# OS
+.DS_Store
