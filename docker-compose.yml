@@ -1,0 +1,113 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cyberverse}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cyberverse_dev_pw}
+      POSTGRES_DB: ${POSTGRES_DB:-cyberverse}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cyberverse}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - app_net
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    environment:
+      CONTAINERS: 1
+      NETWORKS: 1
+      IMAGES: 1
+      EVENTS: 1
+      PING: 1
+      INFO: 1
+      POST: 1
+      DELETE: 1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - docker_proxy_net
+
+  traefik:
+    image: traefik:v3.1
+    command:
+      - "--api.insecure=false"
+      - "--providers.file.directory=/etc/traefik/dynamic"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--providers.docker.endpoint=tcp://docker-socket-proxy:2375"
+      - "--providers.docker.network=lab_ingress_net"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+    volumes:
+      - ./proxy/dynamic.yml:/etc/traefik/dynamic/dynamic.yml:ro
+    depends_on:
+      - docker-socket-proxy
+    networks:
+      - app_net
+      - docker_proxy_net
+      - lab_ingress_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cyberverse}:${POSTGRES_PASSWORD:-cyberverse_dev_pw}@postgres:5432/${POSTGRES_DB:-cyberverse}
+      SECRET_KEY: ${SECRET_KEY:-change-me-in-production-super-secret-32-bytes}
+      FLAG_HMAC_SECRET: ${FLAG_HMAC_SECRET:-change-me-flag-hmac-secret-32-bytes}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+      LAB_INGRESS_NETWORK: lab_ingress_net
+      UPLOAD_DIR: /data/uploads
+      ALLOW_DEV_AUTH: ${ALLOW_DEV_AUTH:-false}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      FRONTEND_URL: http://localhost
+    volumes:
+      - uploads_data:/data/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - app_net
+      - docker_proxy_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://backend:8000
+        NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    environment:
+      NEXT_PUBLIC_API_URL: http://backend:8000
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app_net
+
+volumes:
+  pg_data:
+  uploads_data:
+
+networks:
+  app_net:
+    driver: bridge
+  docker_proxy_net:
+    driver: bridge
+    internal: true
+  lab_ingress_net:
+    name: lab_ingress_net
+    driver: bridge
+    internal: true

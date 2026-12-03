@@ -1,0 +1,9 @@
+application:
+  name: "CyberVerse Juice Shop (Exam Mode)"
+challenges:
+  showHints: false
+  showMitigations: false
+  showCodedChallenges: true
+hackingInstructor:
+  isEnabled: false
+
