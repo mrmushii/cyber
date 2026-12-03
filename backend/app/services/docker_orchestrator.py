@@ -107,6 +107,7 @@ class LabOrchestrator:
             if attackbox_type == "desktop":
                 ab_env["VNC_PW"] = "cyberverse"
                 ab_env["VNC_RESOLUTION"] = "1280x800"
+                ab_env["VNCOPTIONS"] = "-DisableBasicAuth"
                 ab_kwargs["shm_size"] = "512m"
                 ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.server.scheme"] = "https"
                 ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.serversTransport"] = "kasm-insecure@file"
