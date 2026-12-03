@@ -4,6 +4,11 @@ http:
       insecureSkipVerify: true
 
   middlewares:
+    lab-frame-headers:
+      headers:
+        customResponseHeaders:
+          Cross-Origin-Embedder-Policy: ""
+          Cross-Origin-Opener-Policy: ""
     lab-forward-auth:
       forwardAuth:
         address: "http://backend:8000/api/labs/forward-auth"

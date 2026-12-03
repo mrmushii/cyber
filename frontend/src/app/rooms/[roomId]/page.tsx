@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HelpCircle, Play, Square, RefreshCw, Terminal, ShieldAlert, CheckCircle2 } from "lucide-react";
+import { ArrowLeft, HelpCircle, Play, Square, RefreshCw, Terminal, ShieldAlert, CheckCircle2, Maximize2, Minimize2, ExternalLink } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { CompetencyScore, ConceptItem } from "@/lib/types";
 import { CompetencyMeter, Drawer, StepStatusList } from "@/components/ui";
@@ -57,6 +57,7 @@ export default function RoomSplitScreenPage() {
   const [feedback, setFeedback] = useState<Record<number, { ok: boolean; msg: string }>>({});
   const [attackboxType, setAttackboxType] = useState<"terminal" | "desktop">("terminal");
   const [starting, setStarting] = useState(false);
+  const [labMaximized, setLabMaximized] = useState(false);
 
   const loadRoom = async () => {
     const r = await apiFetch<RoomDetail>(`/api/rooms/${params.roomId}`);
@@ -189,9 +190,9 @@ export default function RoomSplitScreenPage() {
       </header>
 
       {/* Split Screen */}
-      <div className="flex-1 grid lg:grid-cols-2 min-h-0">
+      <div className={`flex-1 grid min-h-0 ${labMaximized ? "grid-cols-1" : "lg:grid-cols-2"}`}>
         {/* Left Pane: Tasks & Questions */}
-        <div className="overflow-y-auto border-r border-slate-800 p-5 space-y-5">
+        <div className={`overflow-y-auto border-r border-slate-800 p-5 space-y-5 ${labMaximized ? "hidden" : ""}`}>
           <CompetencyMeter score={room.competencies} dark />
 
           {room.tasks.map((task) => (
@@ -333,6 +334,24 @@ export default function RoomSplitScreenPage() {
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setLabMaximized(!labMaximized)}
+                    title={labMaximized ? "Restore split view" : "Maximize AttackBox"}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                  >
+                    {labMaximized ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                    {labMaximized ? "Minimize" : "Maximize"}
+                  </button>
+                  <a
+                    href={room.active_lab.attackbox_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    Pop Out
+                  </a>
                   <button
                     type="button"
                     onClick={handleExtend}

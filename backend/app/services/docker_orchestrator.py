@@ -83,12 +83,14 @@ class LabOrchestrator:
 
             ab_img = ATTACKBOX_IMAGE_MAP.get(attackbox_type, ATTACKBOX_IMAGE_MAP["terminal"])
             ab_mem = "2560m" if attackbox_type == "desktop" else "512m"
+            ab_cpus = 2_000_000_000 if attackbox_type == "desktop" else 1_000_000_000
+            ab_pids = 512 if attackbox_type == "desktop" else 256
             ab_port = "6901" if attackbox_type == "desktop" else "7681"
             ab_env = {"TARGET_IP": target_ip}
             ab_labels = {
                 "traefik.enable": "true",
                 f"traefik.http.routers.lab-{instance_id}.rule": f"Host(`lab-{instance_id}.localhost`)",
-                f"traefik.http.routers.lab-{instance_id}.middlewares": "lab-forward-auth@file",
+                f"traefik.http.routers.lab-{instance_id}.middlewares": "lab-forward-auth@file,lab-frame-headers@file",
                 f"traefik.http.services.lab-{instance_id}.loadbalancer.server.port": ab_port,
             }
             ab_kwargs: dict = {
@@ -97,13 +99,14 @@ class LabOrchestrator:
                 "network": network_name,
                 "environment": ab_env,
                 "mem_limit": ab_mem,
-                "nano_cpus": 1_000_000_000,
-                "pids_limit": 256,
+                "nano_cpus": ab_cpus,
+                "pids_limit": ab_pids,
                 "privileged": False,
                 "labels": ab_labels,
             }
             if attackbox_type == "desktop":
                 ab_env["VNC_PW"] = "cyberverse"
+                ab_env["VNC_RESOLUTION"] = "1280x800"
                 ab_kwargs["shm_size"] = "512m"
                 ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.server.scheme"] = "https"
                 ab_labels[f"traefik.http.services.lab-{instance_id}.loadbalancer.serversTransport"] = "kasm-insecure@file"
