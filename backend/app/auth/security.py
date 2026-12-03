@@ -42,6 +42,24 @@ def verify_session_token(token: str, max_age_seconds: int = 86400 * 7) -> int | 
         return None
 
 
+def create_lab_ticket(user_id: int, instance_id: str) -> str:
+    settings = get_settings()
+    s = URLSafeTimedSerializer(settings.secret_key, salt="cyberverse-lab-ticket")
+    return s.dumps({"uid": user_id, "lid": instance_id})
+
+
+def verify_lab_ticket(token: str, instance_id: str, max_age_seconds: int = 7200) -> int | None:
+    settings = get_settings()
+    s = URLSafeTimedSerializer(settings.secret_key, salt="cyberverse-lab-ticket")
+    try:
+        data = s.loads(token, max_age=max_age_seconds)
+        if data.get("lid") != instance_id:
+            return None
+        return int(data["uid"])
+    except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError):
+        return None
+
+
 def verify_google_token(id_token_str: str) -> dict:
     """Verify Google ID token and return claims dict. Raises ValueError on invalid token."""
     settings = get_settings()

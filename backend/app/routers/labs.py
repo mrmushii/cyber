@@ -2,6 +2,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
+from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response, status
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -11,7 +12,12 @@ from app.auth.rbac import (
     require_completed_student_profile,
     require_permission,
 )
-from app.auth.security import rate_limiter, verify_session_token
+from app.auth.security import (
+    create_lab_ticket,
+    rate_limiter,
+    verify_lab_ticket,
+    verify_session_token,
+)
 from app.config import get_settings
 from app.database import get_db
 from app.models.labs import (
@@ -212,11 +218,12 @@ def get_room_detail(
 
     lab_out = None
     if active_lab and active_lab.room_id == room.id:
+        ticket = create_lab_ticket(user.id, active_lab.id)
         lab_out = {
             "id": active_lab.id,
             "target_ip": active_lab.target_ip,
             "attackbox_type": active_lab.attackbox_type,
-            "attackbox_url": active_lab.attackbox_url,
+            "attackbox_url": f"{active_lab.attackbox_url}/?lab_ticket={ticket}",
             "expires_at": active_lab.expires_at.isoformat(),
             "status": active_lab.status,
             "exam_mode": active_lab.exam_mode,
@@ -300,11 +307,12 @@ def start_lab(
     db.add(lab)
     db.commit()
     record_audit(db, user.id, "lab:start", f"room:{room.id}", f"instance={lab.id} type={payload.attackbox_type}")
+    ticket = create_lab_ticket(user.id, lab.id)
     return {
         "id": lab.id,
         "target_ip": lab.target_ip,
         "attackbox_type": lab.attackbox_type,
-        "attackbox_url": lab.attackbox_url,
+        "attackbox_url": f"{lab.attackbox_url}/?lab_ticket={ticket}",
         "expires_at": lab.expires_at.isoformat(),
         "status": lab.status,
     }
@@ -344,24 +352,33 @@ def terminate_lab(
 def lab_forward_auth(
     response: Response,
     x_forwarded_host: str | None = Header(default=None),
+    x_forwarded_uri: str | None = Header(default=None),
     cyberverse_session: str | None = Cookie(default=None),
+    cv_lab_auth: str | None = Cookie(default=None),
     db: Session = Depends(get_db),
 ):
-    """Traefik forward-auth endpoint verifying session and lab-<id> ownership."""
-    if not cyberverse_session:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing session")
-    user_id = verify_session_token(cyberverse_session)
+    """Traefik forward-auth endpoint verifying session or lab-scoped ticket and lab-<id> ownership."""
+    host = (x_forwarded_host or "").split(":")[0].lower()
+    if not re.match(r"^lab-[a-f0-9]{12}\.localhost$", host):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid lab host")
+    instance_id = host.removeprefix("lab-").split(".")[0]
+
+    user_id: int | None = None
+    ticket_qs = parse_qs(urlparse(x_forwarded_uri or "").query).get("lab_ticket", [None])[0]
+    if ticket_qs:
+        user_id = verify_lab_ticket(ticket_qs, instance_id)
+    elif cv_lab_auth:
+        user_id = verify_lab_ticket(cv_lab_auth, instance_id)
+    elif cyberverse_session:
+        user_id = verify_session_token(cyberverse_session)
+
     if not user_id:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid session")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing lab auth")
 
     user = db.query(User).filter(User.id == user_id, User.status == "active").first()
     if not user:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User not active")
 
-    host = (x_forwarded_host or "").split(":")[0].lower()
-    if not re.match(r"^lab-[a-f0-9]{12}\.localhost$", host):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid lab host")
-    instance_id = host.removeprefix("lab-").split(".")[0]
     lab = db.query(LabInstance).filter(LabInstance.id == instance_id, LabInstance.status == "running").first()
     if not lab:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not running")
@@ -373,6 +390,16 @@ def lab_forward_auth(
     if lab.student_id != user_id and "lab:view_all" not in perms:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this lab")
 
+    if ticket_qs:
+        response.set_cookie(
+            key="cv_lab_auth",
+            value=ticket_qs,
+            httponly=True,
+            secure=get_settings().cookie_secure,
+            samesite="lax",
+            max_age=7200,
+            path="/",
+        )
     response.headers["X-Lab-Student-Id"] = str(lab.student_id)
     response.headers["X-Lab-Instance-Id"] = lab.id
     return {"ok": True}
