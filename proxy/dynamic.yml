@@ -21,6 +21,12 @@ http:
   routers:
     # Dynamic lab-<id>.localhost routing is registered via Docker labels on AttackBox containers
     # with traefik.http.routers.lab-<id>.middlewares=lab-forward-auth@file
+    lab-cookie-auth:
+      rule: "HostRegexp(`^lab-[a-f0-9]{12}\\.localhost$`) && Path(`/_cv_auth`)"
+      service: backend-svc
+      priority: 100
+      entryPoints:
+        - web
     cyberverse-api:
       rule: "Host(`localhost`) && PathPrefix(`/api`)"
       service: backend-svc

@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from urllib.parse import parse_qs, urlparse
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Response, status
+from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -223,7 +224,7 @@ def get_room_detail(
             "id": active_lab.id,
             "target_ip": active_lab.target_ip,
             "attackbox_type": active_lab.attackbox_type,
-            "attackbox_url": f"{active_lab.attackbox_url}/?lab_ticket={ticket}",
+            "attackbox_url": f"{active_lab.attackbox_url}/_cv_auth?lab_ticket={ticket}",
             "expires_at": active_lab.expires_at.isoformat(),
             "status": active_lab.status,
             "exam_mode": active_lab.exam_mode,
@@ -312,7 +313,7 @@ def start_lab(
         "id": lab.id,
         "target_ip": lab.target_ip,
         "attackbox_type": lab.attackbox_type,
-        "attackbox_url": f"{lab.attackbox_url}/?lab_ticket={ticket}",
+        "attackbox_url": f"{lab.attackbox_url}/_cv_auth?lab_ticket={ticket}",
         "expires_at": lab.expires_at.isoformat(),
         "status": lab.status,
     }

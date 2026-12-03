@@ -38,10 +38,48 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+from urllib.parse import parse_qs, urlparse
+import re
+from fastapi import Cookie, Depends, Header, HTTPException, Request, status
+from fastapi.responses import RedirectResponse
+from sqlalchemy.orm import Session
+from app.auth.security import verify_lab_ticket
+from app.database import get_db
+from app.models.labs import LabInstance
+
 app.include_router(auth.router)
 app.include_router(lms.router)
 app.include_router(labs.router)
 app.include_router(admin.router)
+
+
+@app.get("/_cv_auth")
+def lab_cookie_auth(
+    request: Request,
+    lab_ticket: str,
+    db: Session = Depends(get_db),
+):
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(":")[0].lower()
+    if not re.match(r"^lab-[a-f0-9]{12}\.localhost$", host):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid lab host")
+    instance_id = host.removeprefix("lab-").split(".")[0]
+    uid = verify_lab_ticket(lab_ticket, instance_id)
+    if not uid:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid lab ticket")
+    lab = db.query(LabInstance).filter(LabInstance.id == instance_id, LabInstance.status == "running").first()
+    if not lab:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not running")
+    resp = RedirectResponse(url="/", status_code=status.HTTP_302_FOUND)
+    resp.set_cookie(
+        key="cv_lab_auth",
+        value=lab_ticket,
+        httponly=True,
+        secure=settings.cookie_secure,
+        samesite="lax",
+        max_age=7200,
+        path="/",
+    )
+    return resp
 
 
 @app.get("/api/health")
