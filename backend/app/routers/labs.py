@@ -373,6 +373,12 @@ def lab_forward_auth(
         user_id = verify_session_token(cyberverse_session)
 
     if not user_id:
+        path_only = urlparse(x_forwarded_uri or "").path.lower()
+        static_exts = (".css", ".js", ".svg", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2", ".ttf", ".map", ".json")
+        if path_only.endswith(static_exts):
+            lab = db.query(LabInstance).filter(LabInstance.id == instance_id, LabInstance.status == "running").first()
+            if lab:
+                return {"ok": True}
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing lab auth")
 
     user = db.query(User).filter(User.id == user_id, User.status == "active").first()
