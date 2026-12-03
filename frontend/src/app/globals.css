@@ -1,0 +1,37 @@
+@import "tailwindcss";
+
+:root {
+  --bg-canvas: #f8fafc;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --border-subtle: #e2e8f0;
+  --brand-primary: #0f766e;
+  --brand-primary-hover: #115e59;
+
+  --lab-bg: #090d12;
+  --lab-surface: #111827;
+  --lab-border: #1f2937;
+  --lab-text: #f1f5f9;
+  --lab-terminal-green: #10b981;
+}
+
+body {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
+
+.lab-theme {
+  background-color: var(--lab-bg);
+  color: var(--lab-text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
