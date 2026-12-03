@@ -39,8 +39,13 @@ export default function InstructorPage() {
   const [matBody, setMatBody] = useState("");
   const [matFile, setMatFile] = useState<File | null>(null);
   const [quizTitle, setQuizTitle] = useState("");
-  const [quizQBody, setQuizQBody] = useState("");
-  const [quizQAnswer, setQuizQAnswer] = useState("");
+  const [quizQuestions, setQuizQuestions] = useState<{ body: string; answer_key: string }[]>([
+    { body: "", answer_key: "" },
+  ]);
+  const [conceptSlug, setConceptSlug] = useState("");
+  const [conceptTitle, setConceptTitle] = useState("");
+  const [conceptVideo, setConceptVideo] = useState("");
+  const [conceptSummary, setConceptSummary] = useState("");
   const [roomTitle, setRoomTitle] = useState("");
   const [roomDiff, setRoomDiff] = useState("beginner");
   const [statusMsg, setStatusMsg] = useState("");
@@ -93,19 +98,35 @@ export default function InstructorPage() {
   const handleCreateQuiz = async (e: React.FormEvent) => {
     e.preventDefault();
     setStatusMsg("");
+    const validQs = quizQuestions
+      .filter((q) => q.body.trim() && q.answer_key.trim())
+      .map((q) => ({ type: "short_answer", body: q.body, answer_key: q.answer_key, points: 5 }));
     await apiFetch(`/api/topics/${topicId}/quizzes`, {
       method: "POST",
-      body: JSON.stringify({
-        title: quizTitle,
-        questions: quizQBody
-          ? [{ type: "short_answer", body: quizQBody, answer_key: quizQAnswer, points: 5 }]
-          : [],
-      }),
+      body: JSON.stringify({ title: quizTitle, questions: validQs }),
     });
     setQuizTitle("");
-    setQuizQBody("");
-    setQuizQAnswer("");
+    setQuizQuestions([{ body: "", answer_key: "" }]);
     setStatusMsg("Quiz created.");
+  };
+
+  const handleCreateConcept = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("");
+    await apiFetch("/api/concepts", {
+      method: "POST",
+      body: JSON.stringify({
+        slug: conceptSlug,
+        title: conceptTitle,
+        video_url: conceptVideo,
+        summary_md: conceptSummary,
+      }),
+    });
+    setConceptSlug("");
+    setConceptTitle("");
+    setConceptVideo("");
+    setConceptSummary("");
+    setStatusMsg("Concept explainer added to library.");
   };
 
   const handleCreateRoom = async (e: React.FormEvent) => {
@@ -205,7 +226,7 @@ export default function InstructorPage() {
           </Card>
 
           <div className="grid gap-6 md:grid-cols-2">
-            <Card title="Create Quiz" subtitle="Add a timed quiz to the selected topic.">
+            <Card title="Create Quiz" subtitle="Add a timed multi-question quiz to the selected topic.">
               <form onSubmit={handleCreateQuiz} className="space-y-3">
                 <input
                   required
@@ -214,19 +235,77 @@ export default function InstructorPage() {
                   placeholder="Quiz title"
                   className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
                 />
+                {quizQuestions.map((qq, idx) => (
+                  <div key={idx} className="grid grid-cols-2 gap-2">
+                    <input
+                      value={qq.body}
+                      onChange={(e) => {
+                        const next = [...quizQuestions];
+                        next[idx].body = e.target.value;
+                        setQuizQuestions(next);
+                      }}
+                      placeholder={`Question ${idx + 1}`}
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <input
+                      value={qq.answer_key}
+                      onChange={(e) => {
+                        const next = [...quizQuestions];
+                        next[idx].answer_key = e.target.value;
+                        setQuizQuestions(next);
+                      }}
+                      placeholder="Answer key"
+                      className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                ))}
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuizQuestions([...quizQuestions, { body: "", answer_key: "" }])}
+                    className="cursor-pointer rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100"
+                  >
+                    + Add Question
+                  </button>
+                  <PrimaryButton type="submit">Create Quiz</PrimaryButton>
+                </div>
+              </form>
+            </Card>
+
+            <Card title="Add Concept Explainer" subtitle="Add a short 3–7 min video + summary to the Concept Library.">
+              <form onSubmit={handleCreateConcept} className="space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    required
+                    value={conceptSlug}
+                    onChange={(e) => setConceptSlug(e.target.value)}
+                    placeholder="slug (e.g. tls-handshake)"
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-mono"
+                  />
+                  <input
+                    required
+                    value={conceptTitle}
+                    onChange={(e) => setConceptTitle(e.target.value)}
+                    placeholder="Concept title"
+                    className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                  />
+                </div>
                 <input
-                  value={quizQBody}
-                  onChange={(e) => setQuizQBody(e.target.value)}
-                  placeholder="First question (optional)"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                  required
+                  value={conceptVideo}
+                  onChange={(e) => setConceptVideo(e.target.value)}
+                  placeholder="YouTube embed URL"
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
-                <input
-                  value={quizQAnswer}
-                  onChange={(e) => setQuizQAnswer(e.target.value)}
-                  placeholder="Expected answer"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                <textarea
+                  rows={2}
+                  required
+                  value={conceptSummary}
+                  onChange={(e) => setConceptSummary(e.target.value)}
+                  placeholder="Short written summary..."
+                  className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
                 />
-                <PrimaryButton type="submit">Create Quiz</PrimaryButton>
+                <PrimaryButton type="submit">Add Concept</PrimaryButton>
               </form>
             </Card>
 

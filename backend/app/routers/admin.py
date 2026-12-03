@@ -31,6 +31,11 @@ class CourseCreateRequest(BaseModel):
     description: str = ""
 
 
+class RubricGradeRequest(BaseModel):
+    points_awarded: float
+    correct: bool = True
+
+
 @router.get("/instructor/grid")
 def instructor_progress_grid(
     _=Depends(require_permission("student:view_progress")),
@@ -223,6 +228,23 @@ def create_course(
     db.refresh(c)
     record_audit(db, actor.id, "course:created", code, c.title)
     return {"id": c.id, "code": c.code, "title": c.title}
+
+
+@router.post("/instructor/submissions/{submission_id}/grade")
+def grade_submission_rubric(
+    submission_id: int,
+    payload: RubricGradeRequest,
+    actor: User = Depends(require_permission("quiz:grade")),
+    db: Session = Depends(get_db),
+):
+    sub = db.query(Submission).filter(Submission.id == submission_id).first()
+    if not sub:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Submission not found")
+    sub.points_awarded = max(0.0, min(25.0, payload.points_awarded))
+    sub.correct = payload.correct
+    db.commit()
+    record_audit(db, actor.id, "submission:rubric_graded", f"submission:{sub.id}", f"points={sub.points_awarded}")
+    return {"id": sub.id, "points_awarded": sub.points_awarded, "correct": sub.correct}
 
 
 @router.get("/admin/labs")

@@ -78,6 +78,11 @@ def test_per_student_flag_shared_detection_and_four_part_score(client):
     r_jw = client.post("/api/labs/juice-webhook", json={"lab_instance_id": lab["id"], "challenge": "loginAdminChallenge"})
     assert r_jw.status_code == 403
 
+    # Cannot start a second concurrent lab in another room while one is active (409)
+    xss_room = next(r for r in rooms if "XSS" in r["title"])
+    r_conflict = client.post(f"/api/rooms/{xss_room['id']}/start", json={"attackbox_type": "terminal"})
+    assert r_conflict.status_code == 409
+
     # Student B submits parameterized patch -> both suites pass -> 100/100!
     fixed_code = (
         "def login_user(conn, username: str, password: str):\n"
