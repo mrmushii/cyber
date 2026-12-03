@@ -1,3 +1,4 @@
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -12,6 +13,11 @@ from app.services.seed import seed_curriculum
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    cfg = get_settings()
+    if os.getenv("ENV") == "production" and (
+        "change-me" in cfg.secret_key or "dev-session" in cfg.secret_key or "change-me" in cfg.flag_hmac_secret
+    ):
+        raise RuntimeError("Production startup blocked: SECRET_KEY and FLAG_HMAC_SECRET must be overridden.")
     Base.metadata.create_all(bind=engine)
     db = SessionLocal()
     try:

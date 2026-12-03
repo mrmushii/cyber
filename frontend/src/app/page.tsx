@@ -12,9 +12,10 @@ const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 export default function HomePage() {
   const [tab, setTab] = useState<"student" | "staff">("student");
   const [devEmail, setDevEmail] = useState("c233125@iiuc.ac.bd");
-  const [staffMode, setStaffMode] = useState<"login" | "signup">("login");
+  const [staffMode, setStaffMode] = useState<"login" | "signup" | "reset">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [resetToken, setResetToken] = useState("");
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
@@ -106,6 +107,23 @@ export default function HomePage() {
         });
         setInfo("Instructor account created. You can sign in now; a superadmin must approve your account.");
         setStaffMode("login");
+      } else if (staffMode === "reset") {
+        if (!resetToken) {
+          const res = await apiFetch<{ ok: boolean; dev_reset_token?: string | null }>(
+            "/api/auth/instructor/password-reset-request",
+            { method: "POST", body: JSON.stringify({ email }) }
+          );
+          if (res.dev_reset_token) setResetToken(res.dev_reset_token);
+          setInfo("If that instructor account exists, a reset token has been generated.");
+        } else {
+          await apiFetch("/api/auth/instructor/password-reset-confirm", {
+            method: "POST",
+            body: JSON.stringify({ token: resetToken, new_password: password }),
+          });
+          setInfo("Password updated. You can now sign in.");
+          setResetToken("");
+          setStaffMode("login");
+        }
       } else {
         const user = await apiFetch<UserMe>("/api/auth/login", {
           method: "POST",
@@ -203,14 +221,25 @@ export default function HomePage() {
           ) : (
             <form onSubmit={handleStaffSubmit} className="space-y-4">
               <div className="flex justify-between items-center text-xs text-slate-600">
-                <span>{staffMode === "login" ? "Staff sign in" : "Request instructor account"}</span>
-                <button
-                  type="button"
-                  onClick={() => setStaffMode(staffMode === "login" ? "signup" : "login")}
-                  className="cursor-pointer font-medium text-teal-700 hover:underline"
-                >
-                  {staffMode === "login" ? "Need an instructor account?" : "Back to sign in"}
-                </button>
+                <span>
+                  {staffMode === "login" ? "Staff sign in" : staffMode === "signup" ? "Request instructor account" : "Reset password"}
+                </span>
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setStaffMode(staffMode === "reset" ? "login" : "reset")}
+                    className="cursor-pointer font-medium text-slate-600 hover:underline"
+                  >
+                    {staffMode === "reset" ? "Back to sign in" : "Forgot password?"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStaffMode(staffMode === "login" ? "signup" : "login")}
+                    className="cursor-pointer font-medium text-teal-700 hover:underline"
+                  >
+                    {staffMode === "login" ? "Need an instructor account?" : "Back to sign in"}
+                  </button>
+                </div>
               </div>
               <div>
                 <label htmlFor="staff-email" className="block text-xs font-medium text-slate-700 mb-1">
@@ -225,21 +254,44 @@ export default function HomePage() {
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
                 />
               </div>
-              <div>
-                <label htmlFor="staff-pw" className="block text-xs font-medium text-slate-700 mb-1">
-                  Password
-                </label>
-                <input
-                  id="staff-pw"
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                />
-              </div>
+              {staffMode === "reset" ? (
+                <div>
+                  <label htmlFor="reset-tok" className="block text-xs font-medium text-slate-700 mb-1">
+                    Reset Token (leave blank first to request)
+                  </label>
+                  <input
+                    id="reset-tok"
+                    value={resetToken}
+                    onChange={(e) => setResetToken(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
+                  />
+                </div>
+              ) : null}
+              {staffMode !== "reset" || resetToken ? (
+                <div>
+                  <label htmlFor="staff-pw" className="block text-xs font-medium text-slate-700 mb-1">
+                    {staffMode === "reset" ? "New Password" : "Password"}
+                  </label>
+                  <input
+                    id="staff-pw"
+                    type="password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
+                  />
+                </div>
+              ) : null}
               <PrimaryButton type="submit" disabled={loading} className="w-full">
-                {loading ? "Please wait..." : staffMode === "login" ? "Sign in" : "Create pending instructor"}
+                {loading
+                  ? "Please wait..."
+                  : staffMode === "login"
+                  ? "Sign in"
+                  : staffMode === "signup"
+                  ? "Create pending instructor"
+                  : resetToken
+                  ? "Confirm New Password"
+                  : "Request Reset Token"}
               </PrimaryButton>
             </form>
           )}

@@ -38,6 +38,11 @@ export default function InstructorPage() {
   const [matType, setMatType] = useState("note");
   const [matBody, setMatBody] = useState("");
   const [matFile, setMatFile] = useState<File | null>(null);
+  const [quizTitle, setQuizTitle] = useState("");
+  const [quizQBody, setQuizQBody] = useState("");
+  const [quizQAnswer, setQuizQAnswer] = useState("");
+  const [roomTitle, setRoomTitle] = useState("");
+  const [roomDiff, setRoomDiff] = useState("beginner");
   const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
 
@@ -83,6 +88,36 @@ export default function InstructorPage() {
     setMatBody("");
     setMatFile(null);
     setStatusMsg("Material added to topic.");
+  };
+
+  const handleCreateQuiz = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("");
+    await apiFetch(`/api/topics/${topicId}/quizzes`, {
+      method: "POST",
+      body: JSON.stringify({
+        title: quizTitle,
+        questions: quizQBody
+          ? [{ type: "short_answer", body: quizQBody, answer_key: quizQAnswer, points: 5 }]
+          : [],
+      }),
+    });
+    setQuizTitle("");
+    setQuizQBody("");
+    setQuizQAnswer("");
+    setStatusMsg("Quiz created.");
+  };
+
+  const handleCreateRoom = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("");
+    await apiFetch(`/api/topics/${topicId}/rooms`, {
+      method: "POST",
+      body: JSON.stringify({ title: roomTitle, difficulty: roomDiff }),
+    });
+    setRoomTitle("");
+    setStatusMsg("Practice room created.");
+    await loadAll();
   };
 
   const allTopics = courses.flatMap((c) => c.modules.flatMap((m) => m.topics));
@@ -168,6 +203,55 @@ export default function InstructorPage() {
               </div>
             </form>
           </Card>
+
+          <div className="grid gap-6 md:grid-cols-2">
+            <Card title="Create Quiz" subtitle="Add a timed quiz to the selected topic.">
+              <form onSubmit={handleCreateQuiz} className="space-y-3">
+                <input
+                  required
+                  value={quizTitle}
+                  onChange={(e) => setQuizTitle(e.target.value)}
+                  placeholder="Quiz title"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  value={quizQBody}
+                  onChange={(e) => setQuizQBody(e.target.value)}
+                  placeholder="First question (optional)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <input
+                  value={quizQAnswer}
+                  onChange={(e) => setQuizQAnswer(e.target.value)}
+                  placeholder="Expected answer"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <PrimaryButton type="submit">Create Quiz</PrimaryButton>
+              </form>
+            </Card>
+
+            <Card title="Create Practice Room" subtitle="Add a new lab room to the selected topic.">
+              <form onSubmit={handleCreateRoom} className="space-y-3">
+                <input
+                  required
+                  value={roomTitle}
+                  onChange={(e) => setRoomTitle(e.target.value)}
+                  placeholder="Room title"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                />
+                <select
+                  value={roomDiff}
+                  onChange={(e) => setRoomDiff(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                >
+                  <option value="beginner">beginner</option>
+                  <option value="intermediate">intermediate</option>
+                  <option value="advanced">advanced</option>
+                </select>
+                <PrimaryButton type="submit">Create Room</PrimaryButton>
+              </form>
+            </Card>
+          </div>
 
           <Card title="Exam Mode Controls" subtitle="Exam mode hides hints and disables concept spoilers during graded lab tests.">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">

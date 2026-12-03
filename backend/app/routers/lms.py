@@ -30,6 +30,18 @@ class ConceptCreate(BaseModel):
     diagram_mermaid: str | None = None
 
 
+class ModuleCreate(BaseModel):
+    title: str
+    description: str = ""
+    order: int = 1
+
+
+class TopicCreate(BaseModel):
+    title: str
+    summary: str = ""
+    order: int = 1
+
+
 class QuizQuestionCreate(BaseModel):
     type: str = "mcq"
     body: str
@@ -55,6 +67,38 @@ class RoomCreate(BaseModel):
 
 class QuizSubmitRequest(BaseModel):
     answers: dict[str, str]
+
+
+@router.post("/courses/{course_id}/modules")
+def create_module(
+    course_id: int,
+    payload: ModuleCreate,
+    _=Depends(require_permission("course:manage")),
+    db: Session = Depends(get_db),
+):
+    if not db.query(Course).filter(Course.id == course_id).first():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Course not found")
+    mod = Module(course_id=course_id, title=payload.title.strip(), description=payload.description, order=payload.order)
+    db.add(mod)
+    db.commit()
+    db.refresh(mod)
+    return {"id": mod.id, "title": mod.title}
+
+
+@router.post("/modules/{module_id}/topics")
+def create_topic(
+    module_id: int,
+    payload: TopicCreate,
+    _=Depends(require_permission("course:manage")),
+    db: Session = Depends(get_db),
+):
+    if not db.query(Module).filter(Module.id == module_id).first():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Module not found")
+    topic = Topic(module_id=module_id, title=payload.title.strip(), summary=payload.summary, order=payload.order)
+    db.add(topic)
+    db.commit()
+    db.refresh(topic)
+    return {"id": topic.id, "title": topic.title}
 
 
 @router.get("/courses")

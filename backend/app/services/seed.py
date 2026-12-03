@@ -358,6 +358,48 @@ def seed_curriculum(db: Session) -> None:
         ),
     ])
 
+    # OWASP Juice Shop Room
+    r_juice = Room(
+        topic_id=t_sqli.id,
+        title="OWASP Juice Shop: SQLi & XSS Challenges",
+        difficulty="intermediate",
+        description="Attack OWASP Juice Shop on `http://MACHINE_IP:3000` from your AttackBox in CTF mode. Mapped challenges: Login Admin, Login Jim, DOM XSS, and Reflected XSS.",
+        lab_mode="container",
+        version=1,
+        rubric_version=1,
+    )
+    db.add(r_juice)
+    db.flush()
+    task_juice = Task(
+        room_id=r_juice.id,
+        title="Task 1: Exploit Juice Shop Challenges",
+        body_md="Start the Juice Shop machine and solve `Login Admin`, `Login Jim`, or `DOM XSS` at `http://MACHINE_IP:3000`. Solves are recorded automatically via webhook or by submitting the CTF flag.",
+        target_image="juice-shop",
+        order=1,
+    )
+    db.add(task_juice)
+    db.flush()
+    db.add_all([
+        Question(
+            task_id=task_juice.id,
+            prompt="Submit your Juice Shop CTF flag for Login Admin:",
+            type="flag",
+            points=25.0,
+            competency="recognition",
+            challenge_id="juice-login-admin",
+            order=1,
+        ),
+        Question(
+            task_id=task_juice.id,
+            prompt="Which HTTP parameter or input vector enabled the Login Admin bypass in Juice Shop?",
+            type="short_answer",
+            answer_regex=r"(?i)(email|sql|sqlite|admin@juice-sh\.op)",
+            points=25.0,
+            competency="explanation",
+            order=2,
+        ),
+    ])
+
     # Sample Quiz on SQL Injection
     now = datetime.now(timezone.utc)
     quiz = Quiz(
