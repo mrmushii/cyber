@@ -30,6 +30,29 @@ class ConceptCreate(BaseModel):
     diagram_mermaid: str | None = None
 
 
+class QuizQuestionCreate(BaseModel):
+    type: str = "mcq"
+    body: str
+    options: list[str] | None = None
+    answer_key: str
+    explanation: str = ""
+    points: float = 5.0
+
+
+class QuizCreate(BaseModel):
+    title: str
+    time_limit_minutes: int = 15
+    max_attempts: int = 2
+    questions: list[QuizQuestionCreate] = []
+
+
+class RoomCreate(BaseModel):
+    title: str
+    difficulty: str = "beginner"
+    description: str = ""
+    lab_mode: str = "container"
+
+
 class QuizSubmitRequest(BaseModel):
     answers: dict[str, str]
 
@@ -229,6 +252,114 @@ def create_concept(
     db.commit()
     db.refresh(c)
     return {"id": c.id, "slug": c.slug, "title": c.title}
+
+
+@router.get("/quizzes/upcoming")
+def list_upcoming_quizzes(
+    user: User = Depends(require_completed_student_profile),
+    _=Depends(require_permission("course:read")),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    quizzes = db.query(Quiz).all()
+    out = []
+    for q in quizzes:
+        closes = q.closes_at if (not q.closes_at or q.closes_at.tzinfo) else q.closes_at.replace(tzinfo=timezone.utc)
+        if not closes or closes > now:
+            used = db.query(QuizAttempt).filter(QuizAttempt.quiz_id == q.id, QuizAttempt.student_id == user.id).count()
+            out.append(
+                {
+                    "id": q.id,
+                    "topic_id": q.topic_id,
+                    "title": q.title,
+                    "time_limit_minutes": q.time_limit_minutes,
+                    "max_attempts": q.max_attempts,
+                    "attempts_used": used,
+                    "closes_at": q.closes_at.isoformat() if q.closes_at else None,
+                }
+            )
+    return out
+
+
+@router.post("/topics/{topic_id}/quizzes")
+def create_quiz(
+    topic_id: int,
+    payload: QuizCreate,
+    _=Depends(require_permission("quiz:manage")),
+    db: Session = Depends(get_db),
+):
+    if not db.query(Topic).filter(Topic.id == topic_id).first():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found")
+    quiz = Quiz(
+        topic_id=topic_id,
+        title=payload.title.strip(),
+        time_limit_minutes=payload.time_limit_minutes,
+        max_attempts=payload.max_attempts,
+    )
+    db.add(quiz)
+    db.flush()
+    for idx, q in enumerate(payload.questions, start=1):
+        db.add(
+            QuizQuestion(
+                quiz_id=quiz.id,
+                type=q.type,
+                body=q.body,
+                options_json=json.dumps(q.options) if q.options else None,
+                answer_key=q.answer_key,
+                explanation=q.explanation,
+                points=q.points,
+                order=idx,
+            )
+        )
+    db.commit()
+    db.refresh(quiz)
+    return {"id": quiz.id, "title": quiz.title}
+
+
+@router.get("/instructor/quizzes/results")
+def list_quiz_results(
+    _=Depends(require_permission("quiz:grade")),
+    db: Session = Depends(get_db),
+):
+    attempts = db.query(QuizAttempt).order_by(QuizAttempt.id.desc()).limit(200).all()
+    out = []
+    for a in attempts:
+        student = db.query(User).filter(User.id == a.student_id).first()
+        quiz = db.query(Quiz).filter(Quiz.id == a.quiz_id).first()
+        out.append(
+            {
+                "id": a.id,
+                "quiz_title": quiz.title if quiz else f"Quiz #{a.quiz_id}",
+                "student_email": student.email if student else str(a.student_id),
+                "student_id": student.student_profile.student_id if (student and student.student_profile) else "N/A",
+                "score": a.score,
+                "max_score": a.max_score,
+                "submitted_at": a.submitted_at.isoformat() if a.submitted_at else None,
+            }
+        )
+    return out
+
+
+@router.post("/topics/{topic_id}/rooms")
+def create_room(
+    topic_id: int,
+    payload: RoomCreate,
+    _=Depends(require_permission("room:manage")),
+    db: Session = Depends(get_db),
+):
+    if not db.query(Topic).filter(Topic.id == topic_id).first():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found")
+    room = Room(
+        topic_id=topic_id,
+        title=payload.title.strip(),
+        difficulty=payload.difficulty,
+        description=payload.description,
+        lab_mode=payload.lab_mode,
+    )
+    db.add(room)
+    db.commit()
+    db.refresh(room)
+    return {"id": room.id, "title": room.title}
 
 
 @router.get("/quizzes/{quiz_id}")

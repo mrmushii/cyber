@@ -8,8 +8,9 @@ from sqlalchemy.orm import Session
 
 from app.auth.rbac import get_user_roles, require_permission
 from app.database import get_db
+from app.models.content import Course
 from app.models.labs import LabInstance, Room, Submission
-from app.models.users import AuditLog, User
+from app.models.users import AuditLog, Role, User, UserRole
 from app.routers.labs import compute_room_competencies
 from app.services.audit_service import record_audit
 
@@ -18,6 +19,16 @@ router = APIRouter(prefix="/api", tags=["admin-instructor"])
 
 class ExamModeRequest(BaseModel):
     enabled: bool
+
+
+class RoleAssignRequest(BaseModel):
+    role_name: str
+
+
+class CourseCreateRequest(BaseModel):
+    code: str
+    title: str
+    description: str = ""
 
 
 @router.get("/instructor/grid")
@@ -160,6 +171,58 @@ def suspend_user(
     db.commit()
     record_audit(db, actor.id, "user:suspended", target.email)
     return {"id": target.id, "email": target.email, "status": target.status}
+
+
+@router.post("/admin/users/{user_id}/activate")
+def activate_user(
+    user_id: int,
+    actor: User = Depends(require_permission("user:manage")),
+    db: Session = Depends(get_db),
+):
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    target.status = "active"
+    db.commit()
+    record_audit(db, actor.id, "user:activated", target.email)
+    return {"id": target.id, "email": target.email, "status": target.status}
+
+
+@router.post("/admin/users/{user_id}/roles")
+def assign_user_role(
+    user_id: int,
+    payload: RoleAssignRequest,
+    actor: User = Depends(require_permission("user:manage")),
+    db: Session = Depends(get_db),
+):
+    target = db.query(User).filter(User.id == user_id).first()
+    if not target:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    role = db.query(Role).filter(Role.name == payload.role_name.strip().lower()).first()
+    if not role:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Role not found")
+    db.query(UserRole).filter(UserRole.user_id == target.id).delete()
+    db.add(UserRole(user_id=target.id, role_id=role.id))
+    db.commit()
+    record_audit(db, actor.id, "user:role_changed", target.email, f"role={role.name}")
+    return {"id": target.id, "email": target.email, "roles": get_user_roles(db, target.id)}
+
+
+@router.post("/admin/courses")
+def create_course(
+    payload: CourseCreateRequest,
+    actor: User = Depends(require_permission("course:manage")),
+    db: Session = Depends(get_db),
+):
+    code = payload.code.strip().upper()
+    if db.query(Course).filter(Course.code == code).first():
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Course code already exists")
+    c = Course(code=code, title=payload.title.strip(), description=payload.description.strip())
+    db.add(c)
+    db.commit()
+    db.refresh(c)
+    record_audit(db, actor.id, "course:created", code, c.title)
+    return {"id": c.id, "code": c.code, "title": c.title}
 
 
 @router.get("/admin/labs")

@@ -85,3 +85,36 @@ def test_login_non_leaking_error_and_rate_limit(client):
     r11 = client.post("/api/auth/login", json={"email": "nobody@iiuc.ac.bd", "password": "wrong"})
     assert r11.status_code == 429
 
+
+def test_instructor_password_reset_and_admin_role_change_audit(client):
+    # Instructor signup + password reset flow
+    r_su = client.post("/api/auth/instructor/signup", json={"email": "resetinst@iiuc.ac.bd", "password": "OldPassword1!"})
+    assert r_su.status_code == 200
+    uid = r_su.json()["id"]
+
+    r_req = client.post("/api/auth/instructor/password-reset-request", json={"email": "resetinst@iiuc.ac.bd"})
+    assert r_req.status_code == 200
+    token = r_req.json()["dev_reset_token"]
+    assert token
+
+    r_conf = client.post(
+        "/api/auth/instructor/password-reset-confirm",
+        json={"token": token, "new_password": "NewPassword2!"},
+    )
+    assert r_conf.status_code == 200
+
+    r_login = client.post("/api/auth/login", json={"email": "resetinst@iiuc.ac.bd", "password": "NewPassword2!"})
+    assert r_login.status_code == 200
+
+    # Superadmin role change + course creation
+    client.post("/api/auth/login", json={"email": "superadmin@iiuc.ac.bd", "password": "SuperSecure123!"})
+    r_role = client.post(f"/api/admin/users/{uid}/roles", json={"role_name": "student"})
+    assert r_role.status_code == 200
+    assert r_role.json()["roles"] == ["student"]
+
+    r_course = client.post("/api/admin/courses", json={"code": "CSE-4745", "title": "Network Security"})
+    assert r_course.status_code == 200
+
+    logs = client.get("/api/admin/audit-log").json()
+    assert any(l["action"] == "user:role_changed" and l["target"] == "resetinst@iiuc.ac.bd" for l in logs)
+

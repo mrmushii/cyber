@@ -1,9 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Download, ShieldAlert } from "lucide-react";
+import { Download, ShieldAlert, Upload } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import type { RoomSummary, UserMe } from "@/lib/types";
+import type { CourseItem, RoomSummary, UserMe } from "@/lib/types";
 import { AlertBanner, AppShell, Card, PrimaryButton, StatusBadge } from "@/components/ui";
 
 interface InstructorGrid {
@@ -17,21 +17,43 @@ interface InstructorGrid {
   shared_flag_alerts: { id: number; actor_id: number; details: string; created_at: string }[];
 }
 
+interface QuizResultRow {
+  id: number;
+  quiz_title: string;
+  student_email: string;
+  student_id: string;
+  score: number;
+  max_score: number;
+  submitted_at: string | null;
+}
+
 export default function InstructorPage() {
   const [user, setUser] = useState<UserMe | null>(null);
   const [grid, setGrid] = useState<InstructorGrid | null>(null);
   const [rooms, setRooms] = useState<RoomSummary[]>([]);
+  const [courses, setCourses] = useState<CourseItem[]>([]);
+  const [quizResults, setQuizResults] = useState<QuizResultRow[]>([]);
+  const [topicId, setTopicId] = useState("1");
+  const [matTitle, setMatTitle] = useState("");
+  const [matType, setMatType] = useState("note");
+  const [matBody, setMatBody] = useState("");
+  const [matFile, setMatFile] = useState<File | null>(null);
+  const [statusMsg, setStatusMsg] = useState("");
   const [error, setError] = useState("");
 
   const loadAll = async () => {
-    const [u, g, r] = await Promise.all([
+    const [u, g, r, c, qr] = await Promise.all([
       apiFetch<UserMe>("/api/auth/me"),
       apiFetch<InstructorGrid>("/api/instructor/grid"),
       apiFetch<RoomSummary[]>("/api/rooms"),
+      apiFetch<CourseItem[]>("/api/courses"),
+      apiFetch<QuizResultRow[]>("/api/instructor/quizzes/results"),
     ]);
     setUser(u);
     setGrid(g);
     setRooms(r);
+    setCourses(c);
+    setQuizResults(qr);
   };
 
   useEffect(() => {
@@ -46,6 +68,25 @@ export default function InstructorPage() {
     await loadAll();
   };
 
+  const handleMaterialUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStatusMsg("");
+    const fd = new FormData();
+    fd.append("title", matTitle);
+    fd.append("type", matType);
+    if (matType === "note") fd.append("content_md", matBody);
+    if (matType === "video") fd.append("url", matBody);
+    if ((matType === "pdf" || matType === "ppt") && matFile) fd.append("file", matFile);
+
+    await apiFetch(`/api/topics/${topicId}/materials`, { method: "POST", body: fd });
+    setMatTitle("");
+    setMatBody("");
+    setMatFile(null);
+    setStatusMsg("Material added to topic.");
+  };
+
+  const allTopics = courses.flatMap((c) => c.modules.flatMap((m) => m.topics));
+
   return (
     <AppShell user={user} title="Instructor Console">
       {error ? (
@@ -54,7 +95,7 @@ export default function InstructorPage() {
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <p className="text-sm text-slate-600">
-              View all CSE-4744 students, toggle exam mode per room, and export pseudonymized research assessments.
+              Manage CSE-4744 materials, inspect all student scores, toggle exam mode, and export pseudonymized data.
             </p>
             <a href="/api/instructor/export">
               <PrimaryButton>
@@ -63,6 +104,70 @@ export default function InstructorPage() {
               </PrimaryButton>
             </a>
           </div>
+
+          {statusMsg ? <AlertBanner tone="success" message={statusMsg} /> : null}
+
+          <Card title="Add Learning Material" subtitle="Upload PDF/PPTX (auto-converted to PDF), embed video link, or write Markdown notes.">
+            <form onSubmit={handleMaterialUpload} className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Topic</label>
+                <select
+                  value={topicId}
+                  onChange={(e) => setTopicId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  {allTopics.map((t) => (
+                    <option key={t.id} value={t.id}>{t.title}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">Type</label>
+                <select
+                  value={matType}
+                  onChange={(e) => setMatType(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                >
+                  <option value="note">Markdown Note</option>
+                  <option value="video">Video Embed URL</option>
+                  <option value="pdf">PDF Upload</option>
+                  <option value="ppt">PPT / PPTX Upload</option>
+                </select>
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Title</label>
+                <input
+                  required
+                  value={matTitle}
+                  onChange={(e) => setMatTitle(e.target.value)}
+                  placeholder="e.g., Week 3 SQLi Slides"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                />
+              </div>
+              {matType === "pdf" || matType === "ppt" ? (
+                <div className="sm:col-span-2">
+                  <input type="file" required onChange={(e) => setMatFile(e.target.files?.[0] || null)} className="text-sm" />
+                </div>
+              ) : (
+                <div className="sm:col-span-2">
+                  <textarea
+                    rows={3}
+                    required
+                    value={matBody}
+                    onChange={(e) => setMatBody(e.target.value)}
+                    placeholder={matType === "video" ? "https://www.youtube.com/embed/..." : "Markdown notes..."}
+                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono"
+                  />
+                </div>
+              )}
+              <div>
+                <PrimaryButton type="submit">
+                  <Upload className="h-4 w-4" />
+                  Save Material
+                </PrimaryButton>
+              </div>
+            </form>
+          </Card>
 
           <Card title="Exam Mode Controls" subtitle="Exam mode hides hints and disables concept spoilers during graded lab tests.">
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -130,9 +235,35 @@ export default function InstructorPage() {
               </table>
             </div>
           </Card>
+
+          <Card title="Quiz Results">
+            {quizResults.length === 0 ? (
+              <p className="text-sm text-slate-500">No quiz attempts submitted yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="py-2 pr-4">Student ID</th>
+                      <th className="py-2 pr-4">Quiz</th>
+                      <th className="py-2 pr-4">Score</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {quizResults.map((qr) => (
+                      <tr key={qr.id}>
+                        <td className="py-2 pr-4 font-mono text-xs">{qr.student_id}</td>
+                        <td className="py-2 pr-4">{qr.quiz_title}</td>
+                        <td className="py-2 pr-4 font-mono text-xs">{qr.score} / {qr.max_score}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </div>
       )}
     </AppShell>
   );
 }
-

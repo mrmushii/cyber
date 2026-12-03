@@ -1,10 +1,13 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
+import Script from "next/script";
 import { Shield, Terminal, Lock, CheckCircle2 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { UserMe } from "@/lib/types";
 import { AlertBanner, PrimaryButton } from "@/components/ui";
+
+const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
 export default function HomePage() {
   const [tab, setTab] = useState<"student" | "staff">("student");
@@ -15,6 +18,7 @@ export default function HomePage() {
   const [error, setError] = useState("");
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
+  const gsiRef = useRef<HTMLDivElement | null>(null);
 
   const routeAfterLogin = (user: UserMe) => {
     if (user.status === "pending") {
@@ -35,6 +39,37 @@ export default function HomePage() {
     }
     window.location.href = "/dashboard";
   };
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || !gsiRef.current) return;
+    const w = window as unknown as {
+      google?: {
+        accounts: {
+          id: {
+            initialize: (cfg: Record<string, unknown>) => void;
+            renderButton: (el: HTMLElement, cfg: Record<string, unknown>) => void;
+          };
+        };
+      };
+    };
+    if (!w.google?.accounts?.id) return;
+    w.google.accounts.id.initialize({
+      client_id: GOOGLE_CLIENT_ID,
+      callback: async (resp: { credential: string }) => {
+        try {
+          const endpoint = tab === "student" ? "/api/auth/student/google" : "/api/auth/instructor/google";
+          const user = await apiFetch<UserMe>(endpoint, {
+            method: "POST",
+            body: JSON.stringify({ id_token: resp.credential }),
+          });
+          routeAfterLogin(user);
+        } catch (err: unknown) {
+          setError(err instanceof Error ? err.message : "Google Sign-In failed");
+        }
+      },
+    });
+    w.google.accounts.id.renderButton(gsiRef.current, { theme: "outline", size: "large", width: 320 });
+  }, [tab]);
 
   const handleStudentGoogleDev = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -87,6 +122,7 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+      {GOOGLE_CLIENT_ID ? <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" /> : null}
       <div className="mx-auto w-full max-w-4xl grid gap-8 lg:grid-cols-2 items-center">
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-medium text-teal-800">
@@ -162,6 +198,7 @@ export default function HomePage() {
               <PrimaryButton type="submit" disabled={loading} className="w-full">
                 {loading ? "Signing in..." : "Sign in with IIUC Google"}
               </PrimaryButton>
+              {GOOGLE_CLIENT_ID ? <div ref={gsiRef} className="pt-2 flex justify-center" /> : null}
             </form>
           ) : (
             <form onSubmit={handleStaffSubmit} className="space-y-4">

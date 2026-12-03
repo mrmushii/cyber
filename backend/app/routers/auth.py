@@ -9,6 +9,7 @@ from app.auth.rbac import (
     get_user_permissions,
     get_user_roles,
 )
+from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from app.auth.security import (
     create_session_token,
     hash_password,
@@ -40,6 +41,15 @@ class InstructorSignupRequest(BaseModel):
 class PasswordLoginRequest(BaseModel):
     email: EmailStr
     password: str
+
+
+class PasswordResetRequest(BaseModel):
+    email: EmailStr
+
+
+class PasswordResetConfirmRequest(BaseModel):
+    token: str
+    new_password: str
 
 
 class StudentProfileRequest(BaseModel):
@@ -178,6 +188,76 @@ def instructor_signup(payload: InstructorSignupRequest, db: Session = Depends(ge
     db.refresh(user)
     record_audit(db, user.id, "instructor:signup_pending", normalized)
     return {"id": user.id, "email": user.email, "status": user.status}
+
+
+@router.post("/instructor/google")
+def instructor_google_login(
+    payload: GoogleStudentLoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    settings = get_settings()
+    if payload.id_token == "dev" and settings.allow_dev_auth and payload.dev_email:
+        email = payload.dev_email
+    else:
+        try:
+            claims = verify_google_token(payload.id_token)
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+        email = claims.get("email", "")
+
+    normalized = email.strip().lower()
+    user = db.query(User).filter(User.email == normalized).first()
+    if not user:
+        user = User(email=normalized, auth_provider="google", status="pending", email_verified=True)
+        db.add(user)
+        db.flush()
+        inst_role = db.query(Role).filter(Role.name == "instructor").first()
+        if inst_role:
+            db.add(UserRole(user_id=user.id, role_id=inst_role.id))
+        db.commit()
+        db.refresh(user)
+        record_audit(db, user.id, "instructor:signup_pending", normalized)
+
+    if user.status == "suspended":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Account suspended")
+
+    _set_session_cookie(response, user.id)
+    return _serialize_user(db, user)
+
+
+@router.post("/instructor/password-reset-request")
+def request_password_reset(payload: PasswordResetRequest, db: Session = Depends(get_db)):
+    settings = get_settings()
+    normalized = payload.email.strip().lower()
+    user = db.query(User).filter(User.email == normalized, User.auth_provider == "password").first()
+    token = None
+    if user:
+        s = URLSafeTimedSerializer(settings.secret_key, salt="cyberverse-pw-reset")
+        token = s.dumps({"uid": user.id})
+        record_audit(db, user.id, "auth:password_reset_requested", normalized)
+    return {"ok": True, "dev_reset_token": token if settings.allow_dev_auth else None}
+
+
+@router.post("/instructor/password-reset-confirm")
+def confirm_password_reset(payload: PasswordResetConfirmRequest, db: Session = Depends(get_db)):
+    if len(payload.new_password) < 8:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Password must be at least 8 characters")
+    settings = get_settings()
+    s = URLSafeTimedSerializer(settings.secret_key, salt="cyberverse-pw-reset")
+    try:
+        data = s.loads(payload.token, max_age=1800)
+        uid = int(data["uid"])
+    except (BadSignature, SignatureExpired, KeyError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid or expired reset token") from exc
+
+    user = db.query(User).filter(User.id == uid).first()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    user.password_hash = hash_password(payload.new_password)
+    db.commit()
+    record_audit(db, user.id, "auth:password_reset_completed", user.email)
+    return {"ok": True}
 
 
 @router.post("/login")
