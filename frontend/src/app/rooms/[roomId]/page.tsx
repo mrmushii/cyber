@@ -1,13 +1,29 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, HelpCircle, Play, Square, RefreshCw, Terminal, ShieldAlert, CheckCircle2, Maximize2, Minimize2, ExternalLink } from "lucide-react";
+import {
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ExternalLink,
+  Loader2,
+  Maximize2,
+  Minimize2,
+  Play,
+  Plus,
+  Square,
+} from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { parseServerTime } from "@/lib/time";
 import type { CompetencyScore, ConceptItem } from "@/lib/types";
-import { CompetencyMeter, Drawer, StepStatusList } from "@/components/ui";
 import { CryptoWorkbench } from "@/components/CryptoWorkbench";
+import { Alert, Badge, Button, Skeleton, difficultyTone, inputClass } from "@/components/cv/primitives";
+import { CompetencyStrip, SKILLS } from "@/components/cv/CompetencyStrip";
+import { Drawer } from "@/components/cv/Drawer";
+import { InlineMarkdown } from "@/components/cv/InlineMarkdown";
 
 interface RoomDetail {
   id: number;
@@ -46,413 +62,673 @@ interface RoomDetail {
   }[];
 }
 
-export default function RoomSplitScreenPage() {
+type Room = RoomDetail;
+type Question = Room["tasks"][number]["questions"][number];
+
+const errorText = (err: unknown, fallback: string) => (err instanceof Error ? err.message : fallback);
+
+function formatRemaining(ms: number) {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function competencyLabel(key: string) {
+  const k = key.toLowerCase();
+  return SKILLS.find((s) => s.key === k || s.short.toLowerCase() === k || s.label.toLowerCase() === k)?.label ?? key;
+}
+
+export default function PracticeRoomPage() {
   const params = useParams<{ roomId: string }>();
-  const [room, setRoom] = useState<RoomDetail | null>(null);
+  const [room, setRoom] = useState<Room | null>(null);
   const [concepts, setConcepts] = useState<ConceptItem[]>([]);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   const [patchCodes, setPatchCodes] = useState<Record<number, string>>({});
   const [patchLogs, setPatchLogs] = useState<Record<number, { ok: boolean; log: string }>>({});
+  const [patchBusy, setPatchBusy] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<Record<number, { ok: boolean; msg: string }>>({});
   const [attackboxType, setAttackboxType] = useState<"terminal" | "desktop">("terminal");
   const [starting, setStarting] = useState(false);
   const [labMaximized, setLabMaximized] = useState(false);
+  const [labError, setLabError] = useState("");
+  const [confirmEnd, setConfirmEnd] = useState(false);
+  const [sessionBusy, setSessionBusy] = useState(false);
+  const [busyQuestion, setBusyQuestion] = useState<number | null>(null);
+  const [confirmHint, setConfirmHint] = useState<number | null>(null);
+  const [openTask, setOpenTask] = useState<number | null>(null);
+  const [delta, setDelta] = useState("");
+  const [now, setNow] = useState(() => Date.now());
+  const prevScores = useRef<CompetencyScore | null>(null);
+  const deltaTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const initialised = useRef(false);
 
-  const loadRoom = async () => {
-    const r = await apiFetch<RoomDetail>(`/api/rooms/${params.roomId}`);
+  const loadRoom = useCallback(async () => {
+    const r = await apiFetch<Room>(`/api/rooms/${params.roomId}`);
+
+    const prev = prevScores.current;
+    if (prev) {
+      const gains = SKILLS.filter((s) => r.competencies[s.key] > prev[s.key]).map(
+        (s) => `+${r.competencies[s.key] - prev[s.key]} ${s.label}`
+      );
+      if (gains.length) {
+        setDelta(gains.join(", "));
+        if (deltaTimer.current) clearTimeout(deltaTimer.current);
+        deltaTimer.current = setTimeout(() => setDelta(""), 4000);
+      }
+    }
+    prevScores.current = r.competencies;
+
     setRoom(r);
+    if (!initialised.current) {
+      initialised.current = true;
+      const firstOpen = r.tasks.find((t) => t.questions.some((q) => !q.solved)) ?? r.tasks[0];
+      setOpenTask(firstOpen?.id ?? null);
+    }
     const initialPatches: Record<number, string> = {};
     for (const t of r.tasks) {
       for (const q of t.questions) {
-        if (q.type === "patch" && q.starter_code) {
-          initialPatches[t.id] = q.starter_code;
-        }
+        if (q.type === "patch" && q.starter_code) initialPatches[t.id] = q.starter_code;
       }
     }
-    setPatchCodes((prev) => ({ ...initialPatches, ...prev }));
-  };
+    setPatchCodes((prevCodes) => ({ ...initialPatches, ...prevCodes }));
+  }, [params.roomId]);
 
   useEffect(() => {
     loadRoom().catch(() => {
       window.location.href = "/dashboard";
     });
     apiFetch<ConceptItem[]>("/api/concepts").then(setConcepts).catch(() => {});
-  }, [params.roomId]);
+    return () => {
+      if (deltaTimer.current) clearTimeout(deltaTimer.current);
+    };
+  }, [loadRoom]);
 
-  const handleStartMachine = async () => {
+  const lab = room?.active_lab ?? null;
+  const expiresAt = lab ? parseServerTime(lab.expires_at).getTime() : 0;
+  useEffect(() => {
+    if (!lab) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [lab]);
+  const remaining = lab ? expiresAt - now : 0;
+  const expired = !!lab && remaining <= 0;
+  const workspaceLive = !!lab && !expired;
+  useEffect(() => {
+    if (!workspaceLive) setLabMaximized(false);
+  }, [workspaceLive]);
+  const examMode = !!room && (room.exam_mode_enabled || !!lab?.exam_mode);
+
+  const startMachine = async () => {
     setStarting(true);
+    setLabError("");
     try {
       await apiFetch(`/api/rooms/${params.roomId}/start`, {
         method: "POST",
         body: JSON.stringify({ attackbox_type: attackboxType }),
       });
       await loadRoom();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Could not start lab");
+    } catch (err) {
+      setLabError(errorText(err, "The lab couldn't start. Try again in a moment."));
     } finally {
       setStarting(false);
     }
   };
 
-  const handleTerminate = async () => {
-    if (!room?.active_lab) return;
-    await apiFetch(`/api/labs/${room.active_lab.id}/terminate`, { method: "POST" });
-    await loadRoom();
+  const endSession = async () => {
+    if (!lab || sessionBusy) return;
+    setLabError("");
+    setSessionBusy(true);
+    try {
+      await apiFetch(`/api/labs/${lab.id}/terminate`, { method: "POST" });
+      setConfirmEnd(false);
+    } catch (err) {
+      setLabError(errorText(err, "The session couldn't be ended."));
+      setSessionBusy(false);
+      return;
+    }
+    await loadRoom().catch((err) => setLabError(errorText(err, "The room couldn't refresh.")));
+    setSessionBusy(false);
   };
 
-  const handleExtend = async () => {
-    if (!room?.active_lab) return;
-    await apiFetch(`/api/labs/${room.active_lab.id}/extend`, { method: "POST" });
-    await loadRoom();
+  const startNewSession = async () => {
+    if (!lab) return;
+    setStarting(true);
+    setLabError("");
+    // The backend may already have removed an expired lab, so a failed terminate is not fatal.
+    await apiFetch(`/api/labs/${lab.id}/terminate`, { method: "POST" }).catch(() => {});
+    try {
+      await apiFetch(`/api/rooms/${params.roomId}/start`, {
+        method: "POST",
+        body: JSON.stringify({ attackbox_type: attackboxType }),
+      });
+    } catch (err) {
+      setLabError(errorText(err, "A new session couldn't start."));
+    }
+    try {
+      await loadRoom();
+    } finally {
+      setStarting(false);
+    }
   };
 
-  const handleSubmitAnswer = async (questionId: number) => {
+  const extendSession = async () => {
+    if (!lab || sessionBusy) return;
+    setLabError("");
+    setSessionBusy(true);
+    try {
+      await apiFetch(`/api/labs/${lab.id}/extend`, { method: "POST" });
+    } catch (err) {
+      setLabError(errorText(err, "The session couldn't be extended."));
+      setSessionBusy(false);
+      return;
+    }
+    await loadRoom().catch((err) => setLabError(errorText(err, "The room couldn't refresh.")));
+    setSessionBusy(false);
+  };
+
+  const submitAnswer = async (questionId: number) => {
+    if (busyQuestion === questionId) return;
+    setBusyQuestion(questionId);
     try {
       const res = await apiFetch<{ correct: boolean; feedback: string; competencies: CompetencyScore }>(
         `/api/questions/${questionId}/submit`,
-        {
-          method: "POST",
-          body: JSON.stringify({ answer: answers[questionId] || "" }),
-        }
+        { method: "POST", body: JSON.stringify({ answer: answers[questionId] || "" }) }
       );
-      setFeedback({ ...feedback, [questionId]: { ok: res.correct, msg: res.feedback } });
-      await loadRoom();
-    } catch (err: unknown) {
-      setFeedback({
-        ...feedback,
-        [questionId]: { ok: false, msg: err instanceof Error ? err.message : "Error submitting" },
-      });
+      setFeedback((f) => ({ ...f, [questionId]: { ok: res.correct, msg: res.feedback } }));
+    } catch (err) {
+      setFeedback((f) => ({ ...f, [questionId]: { ok: false, msg: errorText(err, "The answer wasn't submitted.") } }));
+      setBusyQuestion(null);
+      return;
     }
+    await loadRoom().catch(() => {});
+    setBusyQuestion(null);
   };
 
-  const handleUnlockHint = async (questionId: number) => {
+  const unlockHint = async (questionId: number) => {
+    setConfirmHint(null);
+    if (busyQuestion === questionId) return;
+    setBusyQuestion(questionId);
     try {
       await apiFetch(`/api/questions/${questionId}/hint`, { method: "POST" });
-      await loadRoom();
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : "Cannot unlock hint");
+    } catch (err) {
+      setFeedback((f) => ({ ...f, [questionId]: { ok: false, msg: errorText(err, "That hint can't be unlocked.") } }));
+      setBusyQuestion(null);
+      return;
+    }
+    await loadRoom().catch(() => {});
+    setBusyQuestion(null);
+  };
+
+  const verifyPatch = async (taskId: number) => {
+    setPatchBusy(taskId);
+    try {
+      const res = await apiFetch<{ exploit_passed: boolean; function_passed: boolean; output_log: string }>(
+        `/api/tasks/${taskId}/patch`,
+        { method: "POST", body: JSON.stringify({ code: patchCodes[taskId] || "" }) }
+      );
+      setPatchLogs((l) => ({ ...l, [taskId]: { ok: res.exploit_passed && res.function_passed, log: res.output_log } }));
+      await loadRoom().catch(() => {});
+    } catch (err) {
+      setPatchLogs((l) => ({ ...l, [taskId]: { ok: false, log: errorText(err, "The patch couldn't be checked.") } }));
+    } finally {
+      setPatchBusy(null);
     }
   };
 
-  const handleVerifyPatch = async (taskId: number) => {
-    const res = await apiFetch<{
-      exploit_passed: boolean;
-      function_passed: boolean;
-      output_log: string;
-    }>(`/api/tasks/${taskId}/patch`, {
-      method: "POST",
-      body: JSON.stringify({ code: patchCodes[taskId] || "" }),
-    });
-    setPatchLogs({
-      ...patchLogs,
-      [taskId]: { ok: res.exploit_passed && res.function_passed, log: res.output_log },
-    });
-    await loadRoom();
-  };
+  if (!room) return <RoomSkeleton />;
 
-  if (!room) {
-    return <div className="lab-theme min-h-screen p-8 text-slate-300">Loading practice room...</div>;
-  }
+  const crypto = room.lab_mode === "browser_crypto";
 
   return (
-    <div className="lab-theme min-h-screen flex flex-col">
-      {/* Top Bar */}
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-950 px-4 py-3">
-        <div className="flex items-center gap-3">
-          <Link href="/dashboard" className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white">
-            <ArrowLeft className="h-4 w-4" />
-            Dashboard
+    <div className="flex min-h-dvh flex-col bg-canvas text-ink lg:h-dvh lg:min-h-0">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-line bg-surface px-4 py-2.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            href="/dashboard"
+            className="cv-focus inline-flex min-h-10 items-center gap-1.5 rounded-lg pr-2 text-[13px] text-ink-2 hover:text-ink"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+            Back
           </Link>
-          <span className="text-slate-700">|</span>
-          <h1 className="text-sm font-semibold text-white">{room.title}</h1>
-          {room.exam_mode_enabled ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-500/20 px-2.5 py-0.5 text-xs font-medium text-red-300 border border-red-500/30">
-              <ShieldAlert className="h-3 w-3" />
-              Exam Mode (Hints Disabled)
-            </span>
-          ) : null}
+          <h1 className="truncate text-[15px] font-semibold">{room.title}</h1>
         </div>
 
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-          >
-            <HelpCircle className="h-3.5 w-3.5 text-emerald-400" />
-            Confused? Concept Help
-          </button>
-          <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 font-mono text-xs text-emerald-300">
-            Score: {room.competencies.total} / 100
+        {!crypto && lab ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`mr-1 inline-flex items-center gap-2 text-[13px] ${expired ? "text-danger" : remaining < 300000 ? "text-warning" : "text-ink-2"}`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${expired ? "bg-danger" : remaining < 300000 ? "bg-warning" : "bg-success"}`}
+              />
+              {expired ? "Session ended" : "Running"}
+              {!expired ? <span className="font-mono text-ink">{formatRemaining(remaining)}</span> : null}
+            </span>
+            {!expired ? (
+              <Button variant={remaining < 300000 ? "primary" : "secondary"} onClick={extendSession} disabled={sessionBusy}>
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                Extend 1 hour
+              </Button>
+            ) : null}
+            {confirmEnd ? (
+              <span className="flex items-center gap-2 rounded-lg border border-danger/40 px-2 py-1">
+                <span className="text-[13px] text-ink-2">Workspace files are deleted.</span>
+                <Button variant="danger" onClick={endSession} disabled={sessionBusy}>
+                  End session
+                </Button>
+                <Button variant="ghost" onClick={() => setConfirmEnd(false)}>
+                  Cancel
+                </Button>
+              </span>
+            ) : (
+              <Button variant="secondary" onClick={() => setConfirmEnd(true)}>
+                <Square className="h-4 w-4" aria-hidden="true" />
+                End session
+              </Button>
+            )}
           </div>
-        </div>
+        ) : null}
       </header>
 
-      {/* Split Screen */}
-      <div className={`flex-1 grid min-h-0 ${labMaximized ? "grid-cols-1" : "lg:grid-cols-2"}`}>
-        {/* Left Pane: Tasks & Questions */}
-        <div className={`overflow-y-auto border-r border-slate-800 p-5 space-y-5 ${labMaximized ? "hidden" : ""}`}>
-          <CompetencyMeter score={room.competencies} dark />
-
-          {room.tasks.map((task) => (
-            <div key={task.id} className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 space-y-4">
-              <h2 className="text-base font-semibold text-white">{task.title}</h2>
-              <p className="text-sm text-slate-300 leading-relaxed">{task.body_md}</p>
-
-              {task.questions.map((q) => (
-                <div key={q.id} className="rounded-lg border border-slate-800 bg-slate-950/70 p-3.5 space-y-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="text-sm font-medium text-slate-100">{q.prompt}</div>
-                    <span className="shrink-0 rounded bg-slate-800 px-2 py-0.5 font-mono text-xs text-emerald-400">
-                      {q.competency} · {q.points}p
-                    </span>
-                  </div>
-
-                  {q.type === "patch" ? (
-                    <div className="space-y-2.5">
-                      <textarea
-                        rows={8}
-                        value={patchCodes[task.id] || ""}
-                        onChange={(e) => setPatchCodes({ ...patchCodes, [task.id]: e.target.value })}
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs text-emerald-300 focus:border-emerald-500 focus:outline-none"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleVerifyPatch(task.id)}
-                        className="cursor-pointer rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-                      >
-                        Run Exploit & Functionality Suites
-                      </button>
-                      {patchLogs[task.id] ? (
-                        <pre
-                          className={`rounded-lg border p-3 font-mono text-xs whitespace-pre-wrap ${
-                            patchLogs[task.id].ok
-                              ? "border-emerald-500/40 bg-emerald-950/30 text-emerald-300"
-                              : "border-red-500/40 bg-red-950/30 text-red-300"
-                          }`}
-                        >
-                          {patchLogs[task.id].log}
-                        </pre>
-                      ) : null}
-                    </div>
-                  ) : q.type === "mcq" && q.options ? (
-                    <div className="space-y-2">
-                      {q.options.map((opt) => (
-                        <label key={opt} className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                          <input
-                            type="radio"
-                            name={`rq-${q.id}`}
-                            value={opt}
-                            checked={answers[q.id] === opt}
-                            onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                          />
-                          <span>{opt}</span>
-                        </label>
-                      ))}
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitAnswer(q.id)}
-                        className="mt-2 cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
-                      >
-                        Submit
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex gap-2">
-                      <input
-                        value={answers[q.id] || ""}
-                        onChange={(e) => setAnswers({ ...answers, [q.id]: e.target.value })}
-                        placeholder={q.type === "flag" ? "CYBERVERSE{...}" : "Your answer..."}
-                        className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 font-mono text-xs text-white"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSubmitAnswer(q.id)}
-                        className="cursor-pointer rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
-                      >
-                        Submit
-                      </button>
-                    </div>
-                  )}
-
-                  {q.solved ? (
-                    <div className="flex items-center gap-1.5 text-xs text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Completed
-                    </div>
-                  ) : null}
-                  {feedback[q.id] ? (
-                    <div className={`text-xs ${feedback[q.id].ok ? "text-emerald-400" : "text-amber-300"}`}>
-                      {feedback[q.id].msg}
-                    </div>
-                  ) : null}
-
-                  {/* Hints */}
-                  {q.hints.length > 0 ? (
-                    <div className="pt-1 space-y-1.5">
-                      {q.hints.map((h) =>
-                        h.unlocked ? (
-                          <div key={h.id} className="rounded bg-slate-900 p-2 text-xs text-amber-200 border border-amber-500/20">
-                            Hint (-{h.cost_pct}%): {h.body}
-                          </div>
-                        ) : null
-                      )}
-                      {q.hints.some((h) => !h.unlocked) ? (
-                        <button
-                          type="button"
-                          onClick={() => handleUnlockHint(q.id)}
-                          className="cursor-pointer text-xs text-amber-400 hover:underline"
-                        >
-                          Unlock next hint (costs points)
-                        </button>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              ))}
+      <div className={`grid flex-1 lg:min-h-0 lg:${labMaximized ? "grid-cols-1" : "grid-cols-[420px_1fr]"}`}>
+        <aside
+          aria-label="Tasks"
+          className={`border-line bg-surface lg:min-h-0 lg:overflow-y-auto lg:border-r ${labMaximized ? "lg:hidden" : ""}`}
+        >
+          <div className="space-y-5 p-5">
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge tone={difficultyTone(room.difficulty)}>{room.difficulty}</Badge>
+                {examMode ? <Badge tone="danger">Exam mode</Badge> : null}
+              </div>
+              <CompetencyStrip scores={room.competencies} delta={delta} legend className="mt-4" />
             </div>
-          ))}
-        </div>
 
-        {/* Right Pane: AttackBox or Browser Crypto Workbench */}
-        <div className="flex flex-col bg-slate-950 p-5">
-          {room.lab_mode === "browser_crypto" ? (
+            {examMode ? <Alert tone="info">Exam mode is on. Hints and concept explainers are off.</Alert> : null}
+
+            {!examMode ? (
+              <Button variant="secondary" onClick={() => setDrawerOpen(true)} className="w-full">
+                <BookOpen className="h-4 w-4" aria-hidden="true" />
+                Concept explainers
+              </Button>
+            ) : null}
+
+            <ol className="space-y-3">
+              {room.tasks.map((task, idx) => {
+                const open = openTask === task.id;
+                const done = task.questions.length > 0 && task.questions.every((q) => q.solved);
+                return (
+                  <li key={task.id} className="rounded-card border border-line bg-canvas">
+                    <h2>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        id={`task-h-${task.id}`}
+                        onClick={() => setOpenTask(open ? null : task.id)}
+                        className="cv-focus flex min-h-12 w-full cursor-pointer items-center gap-3 rounded-card px-4 py-3 text-left"
+                      >
+                        <span className="font-mono text-[13px] text-ink-3">{idx + 1}</span>
+                        <span className="flex-1 text-sm font-semibold text-ink">{task.title}</span>
+                        {done ? (
+                          <CheckCircle2 className="h-4 w-4 text-success" aria-label="Completed" />
+                        ) : null}
+                        <ChevronDown
+                          className={`h-4 w-4 text-ink-3 transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </h2>
+                    {open ? (
+                      <div id={`task-${task.id}`} role="region" aria-labelledby={`task-h-${task.id}`} className="space-y-4 border-t border-line px-4 pb-4 pt-4">
+                        <p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-6 text-ink-2"><InlineMarkdown text={task.body_md} /></p>
+                        {task.questions.map((q) => (
+                          <QuestionBlock
+                            key={q.id}
+                            q={q}
+                            taskId={task.id}
+                            answer={answers[q.id] || ""}
+                            onAnswer={(v) => setAnswers((a) => ({ ...a, [q.id]: v }))}
+                            onSubmit={() => submitAnswer(q.id)}
+                            patchCode={patchCodes[task.id] || ""}
+                            onPatchCode={(v) => setPatchCodes((c) => ({ ...c, [task.id]: v }))}
+                            patchLog={patchLogs[task.id]}
+                            patchBusy={patchBusy === task.id}
+                            onVerify={() => verifyPatch(task.id)}
+                            feedback={feedback[q.id]}
+                            busy={busyQuestion === q.id}
+                            examMode={examMode}
+                            confirming={confirmHint === q.id}
+                            onAskHint={() => setConfirmHint(q.id)}
+                            onCancelHint={() => setConfirmHint(null)}
+                            onUnlockHint={() => unlockHint(q.id)}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          </div>
+        </aside>
+
+        <section aria-label="Workspace" className="flex min-h-0 flex-col bg-canvas p-4 sm:p-5">
+          {labError ? (
+            <div className="mb-3">
+              <Alert tone="danger">{labError}</Alert>
+            </div>
+          ) : null}
+
+          {crypto ? (
             <div className="overflow-y-auto">
               <CryptoWorkbench />
             </div>
-          ) : room.active_lab ? (
-            <div className="flex flex-1 flex-col space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900 px-4 py-2.5">
-                <div className="flex items-center gap-3 text-xs font-mono">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="text-emerald-300">Target IP: {room.active_lab.target_ip}</span>
-                  <span className="text-slate-500">|</span>
-                  <span className="text-slate-400">
-                    Mode: {room.active_lab.attackbox_type}
-                    {room.active_lab.attackbox_type === "desktop" ? " (kasm_user / cyberverse)" : ""}
-                  </span>
+          ) : lab && !expired ? (
+            <>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-card border border-line bg-surface px-4 py-2.5">
+                <div className="text-[13px] text-ink-2">
+                  <span className="font-medium text-ink">Target app</span>{" "}
+                  <span className="font-mono text-ink">{lab.target_ip}</span>
+                  <span className="mx-2 text-line-strong" aria-hidden="true">|</span>
+                  <span className="font-medium text-ink">Kali {lab.attackbox_type}</span>
+                  {lab.attackbox_type === "desktop" ? (
+                    <span className="ml-2 text-ink-3">
+                      Login <span className="font-mono">kasm_user / cyberverse</span>
+                    </span>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setLabMaximized(!labMaximized)}
-                    title={labMaximized ? "Restore split view" : "Maximize AttackBox"}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    {labMaximized ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+                  <Button variant="secondary" onClick={() => setLabMaximized(!labMaximized)} className="hidden lg:inline-flex">
+                    {labMaximized ? <Minimize2 className="h-4 w-4" aria-hidden="true" /> : <Maximize2 className="h-4 w-4" aria-hidden="true" />}
                     {labMaximized ? "Minimize" : "Maximize"}
-                  </button>
+                  </Button>
                   <a
-                    href={room.active_lab.attackbox_url}
+                    href={lab.attackbox_url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
+                    className="cv-focus inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-raised px-4 text-sm font-medium text-ink transition-colors duration-150 hover:border-ink-3"
                   >
-                    <ExternalLink className="h-3 w-3" />
-                    Pop Out
+                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    Pop out
                   </a>
-                  <button
-                    type="button"
-                    onClick={handleExtend}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
-                  >
-                    <RefreshCw className="h-3 w-3" />
-                    +1h
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleTerminate}
-                    className="inline-flex cursor-pointer items-center gap-1 rounded bg-red-600/80 px-2.5 py-1 text-xs text-white hover:bg-red-600"
-                  >
-                    <Square className="h-3 w-3" />
-                    Terminate
-                  </button>
                 </div>
               </div>
 
-              <div className="flex-1 rounded-xl border border-slate-800 bg-black overflow-hidden flex flex-col">
-                <div className="border-b border-slate-800 bg-slate-900 px-3 py-1.5 font-mono text-xs text-slate-400 flex justify-between">
-                  <span>AttackBox ({room.active_lab.attackbox_url})</span>
-                  <span>Files deleted on termination</span>
-                </div>
-                <iframe
-                  src={room.active_lab.attackbox_url}
-                  title="Kali AttackBox"
-                  className="flex-1 w-full min-h-[420px] bg-black"
-                />
+              <div className="hidden min-h-0 flex-1 flex-col overflow-hidden rounded-card border border-line bg-black lg:flex">
+                <iframe src={lab.attackbox_url} title="Kali AttackBox" className="min-h-[420px] w-full flex-1 bg-black" />
               </div>
-            </div>
+
+              <div className="rounded-card border border-dashed border-line-strong p-6 text-center lg:hidden">
+                <p className="text-sm font-semibold">The workspace needs a larger screen</p>
+                <p className="mx-auto mt-1 max-w-[40ch] text-[13px] text-ink-2">
+                  Open it in its own tab to work in the Kali {lab.attackbox_type}.
+                </p>
+                <a
+                  href={lab.attackbox_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="cv-focus mt-4 inline-flex min-h-10 items-center gap-2 rounded-lg bg-primary px-4 text-sm font-medium text-primary-ink"
+                >
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  Open workspace in new tab
+                </a>
+              </div>
+            </>
           ) : (
-            <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-800 bg-slate-900/40 p-8 text-center">
-              <Terminal className="h-10 w-10 text-emerald-400 mb-3" />
-              <h2 className="text-lg font-semibold text-white">Start Your Isolated Lab Machine</h2>
-              <p className="mt-1 max-w-md text-xs text-slate-400">
-                Launches a private Docker network with no internet access. Your AttackBox and target are deleted automatically after 1 hour.
-              </p>
+            <div className="flex flex-1 items-center justify-center">
+              <div className="w-full max-w-lg rounded-panel border border-line bg-surface p-8">
+                {expired ? (
+                  <div className="mb-5">
+                    <Alert tone="warning">Your session ended. Files from it were deleted.</Alert>
+                  </div>
+                ) : null}
+                <h2 className="text-xl font-semibold">{expired ? "Start a new session" : "Start your lab"}</h2>
+                <p className="mt-2 max-w-[52ch] text-[14px] leading-6 text-ink-2">
+                  This starts a private network with no internet access, your own Kali workspace and the target app.
+                  Everything is deleted when the hour ends or you end the session.
+                </p>
 
-              <div className="mt-4 flex gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAttackboxType("terminal")}
-                  className={`cursor-pointer rounded-lg border px-3 py-1.5 ${
-                    attackboxType === "terminal"
-                      ? "border-emerald-500 bg-emerald-500/10 text-emerald-300"
-                      : "border-slate-700 text-slate-400"
-                  }`}
-                >
-                  Terminal AttackBox (ttyd · 512MB)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setAttackboxType("desktop")}
-                  className={`cursor-pointer rounded-lg border px-3 py-1.5 ${
-                    attackboxType === "desktop"
-                      ? "border-emerald-500 bg-emerald-500/10 text-emerald-300"
-                      : "border-slate-700 text-slate-400"
-                  }`}
-                >
-                  Kali Desktop (Demo · 2.5GB)
-                </button>
+                <fieldset className="mt-6">
+                  <legend className="text-[13px] font-medium text-ink">Workspace type</legend>
+                  <div className="mt-2 grid gap-2 sm:grid-cols-2">
+                    {(
+                      [
+                        { v: "terminal", name: "Terminal", note: "Light, starts fast" },
+                        { v: "desktop", name: "Kali desktop", note: "Full desktop, uses more memory" },
+                      ] as const
+                    ).map((o) => (
+                      <label
+                        key={o.v}
+                        className={`flex cursor-pointer flex-col rounded-lg border px-3.5 py-3 transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
+                          attackboxType === o.v ? "border-primary bg-primary/10" : "border-line hover:border-line-strong"
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="attackbox"
+                          value={o.v}
+                          checked={attackboxType === o.v}
+                          onChange={() => setAttackboxType(o.v)}
+                          className="sr-only"
+                        />
+                        <span className="text-sm font-medium text-ink">{o.name}</span>
+                        <span className="text-xs text-ink-2">{o.note}</span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <Button disabled={starting} onClick={expired ? startNewSession : startMachine} className="mt-6 w-full sm:w-auto">
+                  {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Play className="h-4 w-4" aria-hidden="true" />}
+                  {starting ? "Starting…" : expired ? "Start new session" : "Start lab"}
+                </Button>
+                {starting ? (
+                  <p role="status" className="mt-3 text-[13px] text-ink-2">
+                    Starting your lab. This can take up to a minute.
+                  </p>
+                ) : null}
               </div>
-
-              <button
-                type="button"
-                disabled={starting}
-                onClick={handleStartMachine}
-                className="mt-5 inline-flex cursor-pointer items-center gap-2 rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                <Play className="h-4 w-4" />
-                {starting ? "Provisioning..." : "Start Machine"}
-              </button>
-
-              {starting ? (
-                <div className="mt-6 text-left">
-                  <StepStatusList
-                    steps={[
-                      { label: "Creating isolated internal network", done: true },
-                      { label: "Starting target container", done: false, active: true },
-                      { label: "Launching Kali AttackBox", done: false },
-                    ]}
-                  />
-                </div>
-              ) : null}
             </div>
           )}
-        </div>
+        </section>
       </div>
 
-      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title="Concept Library — Quick Explainers">
-        <div className="space-y-4">
-          {concepts.map((c) => (
-            <div key={c.id} className="rounded-lg border border-slate-800 bg-slate-950 p-3.5">
-              <div className="font-semibold text-emerald-400 text-sm">{c.title}</div>
-              <p className="mt-1 text-xs text-slate-300 leading-relaxed">{c.summary_md}</p>
-            </div>
-          ))}
-        </div>
+      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title="Concept explainers">
+        {concepts.length === 0 ? (
+          <p className="text-[13px] text-ink-2">No explainers have been added yet.</p>
+        ) : (
+          <ul className="space-y-3">
+            {concepts.map((c) => (
+              <li key={c.id} className="rounded-card border border-line bg-canvas p-4">
+                <h3 className="text-sm font-semibold text-ink">{c.title}</h3>
+                <p className="mt-1 whitespace-pre-wrap text-[13px] leading-5 text-ink-2">{c.summary_md}</p>
+              </li>
+            ))}
+          </ul>
+        )}
       </Drawer>
     </div>
   );
 }
 
+function QuestionBlock(props: {
+  q: Question;
+  taskId: number;
+  answer: string;
+  onAnswer: (v: string) => void;
+  onSubmit: () => void;
+  patchCode: string;
+  onPatchCode: (v: string) => void;
+  patchLog?: { ok: boolean; log: string };
+  patchBusy: boolean;
+  busy: boolean;
+  examMode: boolean;
+  onVerify: () => void;
+  feedback?: { ok: boolean; msg: string };
+  confirming: boolean;
+  onAskHint: () => void;
+  onCancelHint: () => void;
+  onUnlockHint: () => void;
+}) {
+  const { q } = props;
+  const nextHint = q.hints.find((h) => !h.unlocked);
+  const inputId = `q-${q.id}`;
+
+  return (
+    <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
+      <div className="flex items-start justify-between gap-3">
+        <p id={`${inputId}-label`} className="text-sm font-medium text-ink">
+          <InlineMarkdown text={q.prompt} />
+        </p>
+        <span className="shrink-0 font-mono text-xs text-ink-2">
+          {q.points} pts
+        </span>
+      </div>
+      <p className="-mt-1 text-xs text-ink-3">Counts toward {competencyLabel(q.competency)}</p>
+
+      {q.type === "patch" ? (
+        <div className="space-y-3">
+          <textarea
+            aria-labelledby={`${inputId}-label`}
+            rows={10}
+            spellCheck={false}
+            value={props.patchCode}
+            onChange={(e) => props.onPatchCode(e.target.value)}
+            className={`${inputClass} font-mono text-xs leading-5`}
+          />
+          <Button onClick={props.onVerify} disabled={props.patchBusy}>
+            {props.patchBusy ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            {props.patchBusy ? "Checking…" : "Check patch"}
+          </Button>
+          {props.patchLog ? (
+            <div>
+              <p className={`mb-1.5 text-[13px] font-medium ${props.patchLog.ok ? "text-success" : "text-danger"}`}>
+                {props.patchLog.ok ? "The attack failed and the app still works." : "The patch isn't there yet."}
+              </p>
+              <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-canvas p-3 font-mono text-xs leading-5 text-ink-2">
+                {props.patchLog.log}
+              </pre>
+            </div>
+          ) : null}
+        </div>
+      ) : q.type === "mcq" && q.options ? (
+        <div className="space-y-2">
+          <div role="radiogroup" aria-labelledby={`${inputId}-label`} className="space-y-1.5">
+            {q.options.map((opt) => (
+              <label
+                key={opt}
+                className={`flex min-h-10 cursor-pointer items-center gap-3 rounded-lg border px-3 py-2 text-[13px] transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
+                  props.answer === opt ? "border-primary bg-primary/10 text-ink" : "border-line text-ink-2 hover:border-line-strong"
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={inputId}
+                  value={opt}
+                  checked={props.answer === opt}
+                  onChange={(e) => props.onAnswer(e.target.value)}
+                  className="accent-primary"
+                />
+                {opt}
+              </label>
+            ))}
+          </div>
+          <Button onClick={props.onSubmit} disabled={!props.answer || props.busy}>
+            Submit answer
+          </Button>
+        </div>
+      ) : (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            props.onSubmit();
+          }}
+        >
+          <input
+            aria-labelledby={`${inputId}-label`}
+            value={props.answer}
+            onChange={(e) => props.onAnswer(e.target.value)}
+            placeholder={q.type === "flag" ? "CYBERVERSE{...}" : "Your answer"}
+            className={`${inputClass} flex-1 ${q.type === "flag" ? "font-mono" : ""}`}
+          />
+          <Button type="submit" disabled={!props.answer.trim() || props.busy}>
+            {q.type === "flag" ? "Submit flag" : "Submit answer"}
+          </Button>
+        </form>
+      )}
+
+      {q.solved ? (
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-success">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          Completed
+        </p>
+      ) : null}
+      {props.feedback ? (
+        <p role="status" className={`text-[13px] ${props.feedback.ok ? "text-success" : "text-warning"}`}>
+          {props.feedback.msg}
+        </p>
+      ) : null}
+
+      {q.hints.length > 0 && !props.examMode ? (
+        <div className="space-y-2 border-t border-line pt-3">
+          {q.hints
+            .filter((h) => h.unlocked)
+            .map((h) => (
+              <p key={h.id} className="rounded-lg border border-line bg-canvas p-3 text-[13px] leading-5 text-ink-2">
+                <span className="font-medium text-ink">Hint (cost {h.cost_pct}%)</span>
+                <br />
+                {h.body}
+              </p>
+            ))}
+          {nextHint ? (
+            props.confirming ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[13px] text-ink-2">
+                  This hint costs {nextHint.cost_pct}% of the points for {competencyLabel(q.competency)}.
+                </span>
+                <Button variant="secondary" onClick={props.onUnlockHint} disabled={props.busy}>
+                  Unlock hint
+                </Button>
+                <Button variant="ghost" onClick={props.onCancelHint}>
+                  Cancel
+                </Button>
+              </div>
+            ) : (
+              <Button variant="ghost" onClick={props.onAskHint}>
+                Show a hint
+              </Button>
+            )
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function RoomSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading practice room" className="flex h-screen flex-col bg-canvas">
+      <div className="border-b border-line bg-surface px-4 py-3">
+        <Skeleton className="h-6 w-64" />
+      </div>
+      <div className="grid flex-1 lg:grid-cols-[420px_1fr]">
+        <div className="space-y-4 border-r border-line bg-surface p-5">
+          <Skeleton className="h-6 w-24" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-14 w-full rounded-card" />
+          <Skeleton className="h-14 w-full rounded-card" />
+        </div>
+        <div className="p-5">
+          <Skeleton className="h-64 w-full rounded-panel" />
+        </div>
+      </div>
+    </div>
+  );
+}

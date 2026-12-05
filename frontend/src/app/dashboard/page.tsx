@@ -1,11 +1,24 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, BookOpen, ClipboardCheck, Terminal } from "lucide-react";
+import { BookOpen, Clock, Monitor, TerminalSquare } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { parseServerTime } from "@/lib/time";
 import type { CourseItem, RoomSummary, UserMe } from "@/lib/types";
-import { AlertBanner, AppShell, Card, CompetencyMeter, PrimaryButton, ProgressBar, StatusBadge } from "@/components/ui";
+import { AppShell } from "@/components/cv/AppShell";
+import { CompetencyStrip, SKILLS, type SkillScores } from "@/components/cv/CompetencyStrip";
+import {
+  Alert,
+  Badge,
+  Button,
+  ButtonLink,
+  Card,
+  EmptyState,
+  PageHeader,
+  Skeleton,
+  difficultyTone,
+} from "@/components/cv/primitives";
 
 interface UpcomingQuiz {
   id: number;
@@ -17,210 +30,324 @@ interface UpcomingQuiz {
   closes_at: string | null;
 }
 
+interface DashboardData {
+  user: UserMe;
+  courses: CourseItem[];
+  rooms: RoomSummary[];
+  quizzes: UpcomingQuiz[];
+}
+
+const ZERO: SkillScores = { recognition: 0, explanation: 0, remediation: 0, verification: 0 };
+
+function modeLabel(room: RoomSummary) {
+  return room.lab_mode === "browser_crypto" ? "Runs in your browser" : "Kali workspace and target app";
+}
+
+function firstName(user: UserMe) {
+  return (user.student_profile?.name || user.email.split("@")[0]).split(/\s+/)[0];
+}
+
 export default function DashboardPage() {
-  const [user, setUser] = useState<UserMe | null>(null);
-  const [courses, setCourses] = useState<CourseItem[]>([]);
-  const [rooms, setRooms] = useState<RoomSummary[]>([]);
-  const [upcomingQuizzes, setUpcomingQuizzes] = useState<UpcomingQuiz[]>([]);
-  const [formPhase, setFormPhase] = useState<"pre" | "post">("pre");
-  const [confidence, setConfidence] = useState("3");
-  const [formSaved, setFormSaved] = useState("");
+  const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState("");
 
-  useEffect(() => {
+  const load = useCallback(() => {
+    setError("");
     Promise.all([
       apiFetch<UserMe>("/api/auth/me"),
       apiFetch<CourseItem[]>("/api/courses"),
       apiFetch<RoomSummary[]>("/api/rooms"),
       apiFetch<UpcomingQuiz[]>("/api/quizzes/upcoming"),
     ])
-      .then(([u, c, r, uq]) => {
-        if (u.student_profile && !u.student_profile.completed) {
+      .then(([user, courses, rooms, quizzes]) => {
+        if (user.student_profile && !user.student_profile.completed) {
           window.location.href = "/onboarding";
           return;
         }
-        setUser(u);
-        setCourses(c);
-        setRooms(r);
-        setUpcomingQuizzes(uq);
+        setData({ user, courses, rooms, quizzes });
       })
-      .catch((err) => setError(err instanceof Error ? err.message : "Unable to load dashboard"));
+      .catch((err) => setError(err instanceof Error ? err.message : "The dashboard couldn't load."));
   }, []);
 
-  const handleResearchForm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormSaved("");
-    await apiFetch("/api/auth/pre-post-form", {
-      method: "POST",
-      body: JSON.stringify({ phase: formPhase, responses: { confidence: Number(confidence) } }),
-    });
-    setFormSaved(`Saved ${formPhase}-lab learning reflection.`);
-  };
-
-  const firstRoom = rooms[0];
-  const avgScore =
-    rooms.length > 0 ? Math.round(rooms.reduce((acc, r) => acc + r.competencies.total, 0) / rooms.length) : 0;
+  useEffect(load, [load]);
 
   return (
-    <AppShell user={user} title="Student Dashboard">
+    <AppShell user={data?.user ?? null}>
       {error ? (
-        <p className="text-sm text-red-600">{error}</p>
+        <Alert tone="danger" action={<Button variant="secondary" onClick={load}>Try again</Button>}>
+          {error}
+        </Alert>
+      ) : data ? (
+        <Dashboard data={data} />
       ) : (
-        <div className="space-y-6">
-          {firstRoom ? (
-            <Card className="border-teal-200 bg-teal-50/50">
-              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <StatusBadge tone="success">Continue where you left off</StatusBadge>
-                  <h2 className="mt-2 text-lg font-semibold text-slate-900">{firstRoom.title}</h2>
-                  <p className="mt-1 text-sm text-slate-600">{firstRoom.description}</p>
-                </div>
-                <Link href={`/rooms/${firstRoom.id}`}>
-                  <PrimaryButton>
-                    <Terminal className="h-4 w-4" />
-                    Open Practice Room
-                    <ArrowRight className="h-4 w-4" />
-                  </PrimaryButton>
-                </Link>
-              </div>
-              <div className="mt-4">
-                <ProgressBar value={avgScore} label="Overall Lab Mastery" />
-              </div>
-            </Card>
-          ) : null}
-
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="lg:col-span-2 space-y-4">
-              {courses.map((course) => (
-                <div key={course.id} className="space-y-4">
-                  <h2 className="text-lg font-semibold text-slate-900">
-                    {course.code} · {course.title}
-                  </h2>
-                  <div className="grid gap-4 md:grid-cols-2">
-                    {course.modules.map((mod) => (
-                      <Card key={mod.id} title={mod.title} subtitle={mod.description}>
-                        <ul className="divide-y divide-slate-100">
-                          {mod.topics.map((topic) => (
-                            <li key={topic.id} className="py-2.5 flex items-center justify-between gap-3">
-                              <div className="flex items-center gap-2.5">
-                                <BookOpen className="h-4 w-4 text-teal-700 shrink-0" />
-                                <div>
-                                  <div className="text-sm font-medium text-slate-900">{topic.title}</div>
-                                  <div className="text-xs text-slate-500 line-clamp-1">{topic.summary}</div>
-                                </div>
-                              </div>
-                              <Link
-                                href={`/topics/${topic.id}`}
-                                className="shrink-0 rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                              >
-                                Learn
-                              </Link>
-                            </li>
-                          ))}
-                        </ul>
-                      </Card>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-6">
-              <Card title="Upcoming Quizzes">
-                {upcomingQuizzes.length === 0 ? (
-                  <p className="text-sm text-slate-500">No open quizzes right now.</p>
-                ) : (
-                  <ul className="space-y-3">
-                    {upcomingQuizzes.map((q) => (
-                      <li key={q.id} className="rounded-lg border border-slate-200 p-3 flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-medium text-slate-900">{q.title}</div>
-                          <div className="text-xs text-slate-500">
-                            {q.attempts_used}/{q.max_attempts} attempts · {q.time_limit_minutes}m
-                          </div>
-                        </div>
-                        <Link
-                          href={`/quizzes/${q.id}`}
-                          className="rounded-md bg-teal-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-teal-800"
-                        >
-                          Take
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </Card>
-
-              <Card title="Pre / Post Learning Check-In" subtitle="Research reflection for CSE-4744.">
-                <form onSubmit={handleResearchForm} className="space-y-3">
-                  {formSaved ? <AlertBanner tone="success" message={formSaved} /> : null}
-                  <div className="flex gap-3 text-xs">
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input type="radio" checked={formPhase === "pre"} onChange={() => setFormPhase("pre")} />
-                      Pre-Lab
-                    </label>
-                    <label className="flex items-center gap-1.5 cursor-pointer">
-                      <input type="radio" checked={formPhase === "post"} onChange={() => setFormPhase("post")} />
-                      Post-Lab
-                    </label>
-                  </div>
-                  <div>
-                    <label htmlFor="conf-select" className="block text-xs text-slate-600 mb-1">
-                      Confidence in fixing web vulnerabilities (1–5)
-                    </label>
-                    <select
-                      id="conf-select"
-                      value={confidence}
-                      onChange={(e) => setConfidence(e.target.value)}
-                      className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm"
-                    >
-                      {["1", "2", "3", "4", "5"].map((v) => (
-                        <option key={v} value={v}>{v}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <button
-                    type="submit"
-                    className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-800 hover:bg-slate-100"
-                  >
-                    <ClipboardCheck className="h-3.5 w-3.5" />
-                    Submit Reflection
-                  </button>
-                </form>
-              </Card>
-            </div>
-          </div>
-
-          <Card title="Practice Rooms & Four-Part Scores" subtitle="Each lab is scored out of 100 (25 per competency).">
-            <div className="space-y-4">
-              {rooms.map((room) => (
-                <div key={room.id} className="rounded-lg border border-slate-200 p-4">
-                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-slate-900">{room.title}</div>
-                      <div className="text-xs text-slate-500">
-                        Difficulty: {room.difficulty} · Mode: {room.lab_mode === "browser_crypto" ? "Browser Crypto" : "AttackBox + Target"}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      <span className="font-mono text-sm font-semibold text-teal-700">
-                        {room.competencies.total} / 100
-                      </span>
-                      <Link
-                        href={`/rooms/${room.id}`}
-                        className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                      >
-                        Enter Room
-                      </Link>
-                    </div>
-                  </div>
-                  <CompetencyMeter score={room.competencies} />
-                </div>
-              ))}
-            </div>
-          </Card>
-        </div>
+        <DashboardSkeleton />
       )}
     </AppShell>
+  );
+}
+
+function Dashboard({ data }: { data: DashboardData }) {
+  const { user, courses, rooms, quizzes } = data;
+
+  const started = rooms.filter((r) => r.competencies.total > 0);
+  const averages = useMemo<SkillScores>(() => {
+    if (started.length === 0) return ZERO;
+    const out = { ...ZERO };
+    for (const s of SKILLS) {
+      out[s.key] = Math.round(started.reduce((sum, r) => sum + r.competencies[s.key], 0) / started.length);
+    }
+    return out;
+  }, [started]);
+
+  const continueRoom =
+    rooms.find((r) => r.competencies.total > 0 && r.competencies.total < 100) ??
+    rooms.find((r) => r.competencies.total === 0);
+
+  return (
+    <>
+      <PageHeader title={`Welcome back, ${firstName(user)}`} description="Pick up where you left off, or start something new." />
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_1.15fr]">
+        <ContinueCard rooms={rooms} room={continueRoom} />
+
+        <section aria-labelledby="skills-heading" className="rounded-card border border-line bg-surface p-6">
+          <h2 id="skills-heading" className="text-base font-semibold text-ink">
+            Your four skills
+          </h2>
+          <p className="mt-1 text-[13px] text-ink-2">
+            {started.length > 0
+              ? `Average across ${started.length} started ${started.length === 1 ? "room" : "rooms"}. Each skill is worth 25 points.`
+              : "Start a practice room to see your scores. Each skill is worth 25 points."}
+          </p>
+          <CompetencyStrip scores={averages} size="lg" legend className="mt-6" />
+        </section>
+      </div>
+
+      <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
+        <div className="space-y-8">
+          {courses.map((course) => (
+            <section key={course.id} aria-labelledby={`course-${course.id}`}>
+              <h2 id={`course-${course.id}`} className="text-xl font-semibold text-ink">
+                {course.title}
+              </h2>
+              <p className="mt-0.5 font-mono text-xs text-ink-3">{course.code}</p>
+              <div className="mt-4 grid gap-4 md:grid-cols-2">
+                {course.modules.map((mod) => (
+                  <Card key={mod.id} title={mod.title} description={mod.description}>
+                    <ul className="-mx-2">
+                      {mod.topics.map((topic) => (
+                        <li key={topic.id}>
+                          <Link
+                            href={`/topics/${topic.id}`}
+                            className="cv-focus group flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors duration-150 hover:bg-raised"
+                          >
+                            <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-ink-3 group-hover:text-primary" aria-hidden="true" />
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium text-ink">{topic.title}</span>
+                              <span className="block truncate text-[13px] text-ink-2">{topic.summary}</span>
+                            </span>
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                ))}
+              </div>
+            </section>
+          ))}
+        </div>
+
+        <aside className="space-y-5">
+          <Card title={`Upcoming quizzes (${quizzes.length})`}>
+            {quizzes.length === 0 ? (
+              <p className="text-[13px] text-ink-2">No quizzes are open right now.</p>
+            ) : (
+              <ul className="space-y-2">
+                {quizzes.map((q) => (
+                  <li key={q.id}>
+                    <Link
+                      href={`/quizzes/${q.id}`}
+                      className="cv-focus block rounded-lg border border-line px-3.5 py-3 transition-colors duration-150 hover:border-line-strong hover:bg-raised"
+                    >
+                      <span className="block text-sm font-medium text-ink">{q.title}</span>
+                      <span className="mt-1 flex flex-wrap gap-x-3 text-xs text-ink-2">
+                        <span className="inline-flex items-center gap-1">
+                          <Clock className="h-3 w-3" aria-hidden="true" />
+                          {q.time_limit_minutes} min
+                        </span>
+                        <span>
+                          Attempts {q.attempts_used} of {q.max_attempts}
+                        </span>
+                        {q.closes_at ? <span>Closes {parseServerTime(q.closes_at).toLocaleDateString()}</span> : null}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <CheckInCard />
+        </aside>
+      </div>
+
+      <section aria-labelledby="rooms-heading" className="mt-10">
+        <h2 id="rooms-heading" className="text-xl font-semibold text-ink">
+          Practice rooms
+        </h2>
+        {rooms.length === 0 ? (
+          <div className="mt-4">
+            <EmptyState title="No practice rooms yet">Your instructor will open them here.</EmptyState>
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+            {rooms.map((room) => (
+              <li key={room.id} className="grid items-center gap-4 px-5 py-4 md:grid-cols-[1fr_minmax(220px,320px)_auto]">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink">{room.title}</p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <Badge tone={difficultyTone(room.difficulty)}>{room.difficulty}</Badge>
+                    <span className="inline-flex items-center gap-1 text-xs text-ink-2">
+                      {room.lab_mode === "browser_crypto" ? (
+                        <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <TerminalSquare className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {modeLabel(room)}
+                    </span>
+                  </div>
+                </div>
+                <CompetencyStrip scores={room.competencies} size="sm" />
+                <ButtonLink href={`/rooms/${room.id}`} variant="secondary">
+                  Enter room
+                </ButtonLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
+}
+
+function ContinueCard({ rooms, room }: { rooms: RoomSummary[]; room: RoomSummary | undefined }) {
+  if (rooms.length === 0) {
+    return <EmptyState title="No practice rooms yet">Your instructor will open them here.</EmptyState>;
+  }
+  if (!room) {
+    return (
+      <section className="rounded-card border border-line bg-surface p-6">
+        <h2 className="text-base font-semibold text-ink">Every practice room is verified</h2>
+        <p className="mt-1 text-[13px] text-ink-2">You've reached 100 in every room. Review a topic or retake a quiz.</p>
+      </section>
+    );
+  }
+  const fresh = room.competencies.total === 0;
+  return (
+    <section aria-labelledby="continue-heading" className="flex flex-col rounded-card border border-line-strong bg-surface p-6">
+      <p className="text-[13px] text-ink-2">{fresh ? "Next room" : "Continue where you left off"}</p>
+      <h2 id="continue-heading" className="mt-1 text-xl font-semibold text-ink">
+        {room.title}
+      </h2>
+      <p className="mt-1.5 line-clamp-2 max-w-[60ch] text-[13px] text-ink-2">{room.description}</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Badge tone={difficultyTone(room.difficulty)}>{room.difficulty}</Badge>
+        <span className="text-xs text-ink-2">{modeLabel(room)}</span>
+      </div>
+      <CompetencyStrip scores={room.competencies} className="mt-5" />
+      <div className="mt-auto pt-6">
+        <ButtonLink href={`/rooms/${room.id}`}>{fresh ? "Start room" : "Resume room"}</ButtonLink>
+      </div>
+    </section>
+  );
+}
+
+function CheckInCard() {
+  const [phase, setPhase] = useState<"pre" | "post">("pre");
+  const [confidence, setConfidence] = useState(3);
+  const [status, setStatus] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setStatus(null);
+    try {
+      await apiFetch("/api/auth/pre-post-form", {
+        method: "POST",
+        body: JSON.stringify({ phase, responses: { confidence } }),
+      });
+      setStatus({ tone: "success", text: `Saved your ${phase === "pre" ? "before" : "after"}-the-lab reflection.` });
+    } catch (err) {
+      setStatus({ tone: "danger", text: err instanceof Error ? err.message : "The reflection wasn't saved." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const segment = (active: boolean) =>
+    `cv-focus flex min-h-9 flex-1 cursor-pointer items-center justify-center rounded-md text-[13px] font-medium transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
+      active ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"
+    }`;
+
+  return (
+    <Card title="Learning check-in" description="A short research question for CSE-4744.">
+      <form onSubmit={submit} className="space-y-4">
+        <fieldset>
+          <legend className="sr-only">When are you answering?</legend>
+          <div className="flex gap-1 rounded-lg border border-line p-1">
+            {(["pre", "post"] as const).map((p) => (
+              <label key={p} className={segment(phase === p)}>
+                <input type="radio" name="phase" value={p} checked={phase === p} onChange={() => setPhase(p)} className="sr-only" />
+                {p === "pre" ? "Before the lab" : "After the lab"}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="text-[13px] text-ink">How confident are you fixing web vulnerabilities?</legend>
+          <div className="mt-2 grid grid-cols-5 gap-1">
+            {[1, 2, 3, 4, 5].map((v) => (
+              <label
+                key={v}
+                className={`flex min-h-10 cursor-pointer items-center justify-center rounded-lg border font-mono text-sm transition-colors duration-150 has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-primary ${
+                  confidence === v ? "border-primary bg-primary/10 text-ink" : "border-line text-ink-2 hover:border-line-strong"
+                }`}
+              >
+                <input type="radio" name="confidence" value={v} checked={confidence === v} onChange={() => setConfidence(v)} className="sr-only" />
+                {v}
+              </label>
+            ))}
+          </div>
+          <div className="mt-1 flex justify-between text-xs text-ink-3">
+            <span>Not at all</span>
+            <span>Very</span>
+          </div>
+        </fieldset>
+        {status ? <Alert tone={status.tone}>{status.text}</Alert> : null}
+        <Button type="submit" variant="secondary" disabled={saving} className="w-full">
+          {saving ? "Saving…" : "Save reflection"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function DashboardSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading dashboard">
+      <Skeleton className="h-9 w-72" />
+      <Skeleton className="mt-3 h-4 w-96 max-w-full" />
+      <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_1.15fr]">
+        <Skeleton className="h-56 rounded-card" />
+        <Skeleton className="h-56 rounded-card" />
+      </div>
+      <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
+        <div className="grid gap-4 md:grid-cols-2">
+          <Skeleton className="h-48 rounded-card" />
+          <Skeleton className="h-48 rounded-card" />
+        </div>
+        <Skeleton className="h-64 rounded-card" />
+      </div>
+    </div>
   );
 }
