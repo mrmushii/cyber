@@ -1,67 +1,200 @@
-# CyberVerse Lite — Design System (`DESIGN.md`)
+# CyberVerse Lite — Design System
 
-Generated and adapted for **CyberVerse Lite** (CSE-4744 Computer Security Lab · IIUC) from `design-system/cyberverse-lite/MASTER.md` and Project Plan v2 (Sections 7 & 11).
+Source of truth for every screen in `frontend/`. Each page also has its own spec in
+[`docs/design/pages/`](docs/design/pages/); a page spec may narrow these rules but never contradict them.
+Component sourcing is analysed in [`docs/design/react-bits.md`](docs/design/react-bits.md).
 
-## 1. Two Visual Moods
+This replaces the earlier light/teal "two moods" system. The new direction comes from the LMS UI/UX plan:
+a dark SaaS workspace that feels like a security lab, not a hacker movie.
 
-1. **Calm Learning Mood** (Dashboards, Course/Module/Topic pages, Materials, Concept Library, Quizzes, Instructor & Superadmin consoles)
-   - High-readability slate/paper surfaces, generous whitespace, crisp borders, and emerald/indigo accents.
-   - Light mode default for long-form reading and academic focus, with clean contrast (≥ 4.5:1).
-2. **Focused Lab Mood** (TryHackMe-style Split-Screen Practice Room, AttackBox terminal, Patch Editor)
-   - Deep obsidian/terminal dark mode (`#090D12` / `#0F1620`), monospace typography (`JetBrains Mono`), emerald `#10B981` / matrix `#00FF41` status indicators, and amber/red alerts.
-   - Zero visual clutter so students focus on the task instructions (left) and Kali AttackBox / patch editor (right).
+## 1. Point of view
 
-## 2. Color Tokens
+CyberVerse Lite grades every lab on four skills: **Recognition, Explanation, Remediation, Verification**
+(25 points each). That four-part score is what makes the product different from a generic LMS, so it is
+the one visual signature we spend boldness on:
 
-### Calm Learning Tokens
-- `--bg-canvas`: `#F8FAFC` (Slate 50)
-- `--bg-surface`: `#FFFFFF`
-- `--bg-muted`: `#F1F5F9` (Slate 100)
-- `--text-primary`: `#0F172A` (Slate 900)
-- `--text-secondary`: `#475569` (Slate 600)
-- `--border-subtle`: `#E2E8F0` (Slate 200)
-- `--brand-primary`: `#0F766E` (Teal 700 — calm academic security)
-- `--brand-primary-hover`: `#115E59`
-- `--accent-info`: `#2563EB` (Blue 600)
-- `--accent-warn`: `#D97706` (Amber 600)
-- `--accent-danger`: `#DC2626` (Red 600)
-- `--accent-success`: `#059669` (Emerald 600)
+- **The competency strip** — four adjacent cells, one per skill, each filled to its score, always in the same
+  order and the same four hues. It appears on the dashboard, room cards, the lab sidebar, quiz results and the
+  instructor grid. A student learns to read it once and reads it everywhere.
 
-### Focused Lab Tokens (`.lab-theme`)
-- `--lab-bg`: `#090D12`
-- `--lab-surface`: `#111827`
-- `--lab-surface-elevated`: `#1E293B`
-- `--lab-border`: `#1F2937`
-- `--lab-text`: `#F1F5F9`
-- `--lab-text-muted`: `#94A3B8`
-- `--lab-terminal-green`: `#10B981`
-- `--lab-alert-red`: `#EF4444`
-- `--lab-warn-amber`: `#F59E0B`
+Everything else stays quiet: solid surfaces, one accent colour per screen, no decorative gradients behind data.
+
+### Things we do not do
+
+- Neon glow, matrix rain, glitch titles, fake terminal chrome, glass cards.
+- All-caps tracked eyebrow labels above headings. Headings stand on their own.
+- Middle-dot meta strings (`A · B · C`). Use separate, labelled pieces of metadata.
+- `→` appended to button text. Buttons say what they do.
+- Numbered markers (`01 / 02`) unless the content is a real sequence (lab steps, the learning loop).
+- Animated backgrounds behind dashboards, tables, lessons or the lab workspace.
+
+## 2. Colour tokens
+
+Defined once in `frontend/src/app/globals.css` under `@theme`, so Tailwind classes are `bg-canvas`,
+`text-ink-2`, `border-line`, etc. Never hard-code hex in components.
+
+| Token | Hex | Use |
+| --- | --- | --- |
+| `canvas` | `#080D19` | Page background |
+| `surface` | `#101827` | Sidebar, cards |
+| `raised` | `#172338` | Hover, selected rows, inputs |
+| `line` | `#22304A` | Borders, dividers |
+| `line-strong` | `#34466A` | Focusable borders, input borders |
+| `ink` | `#E8EEF8` | Primary text (16.7 / 15.2 / 13.5 :1 on canvas / surface / raised) |
+| `ink-2` | `#A3B1C8` | Secondary text (9.0 / 8.2 / 7.3 :1) |
+| `ink-3` | `#8094B2` | Tertiary text, placeholders (6.3 / 5.8 / 5.1 :1) |
+| `primary` | `#38BDF8` | Actions, links, focus ring |
+| `primary-ink` | `#04131F` | Text on primary fills |
+| `violet` | `#8B5CF6` | Learning content accent |
+| `success` | `#34D399` | Completed, verified |
+| `warning` | `#FBBF24` | Pending, attention |
+| `danger` | `#F87171` | Failed, destructive |
+
+Competency hues (fixed order). They are deliberately muted and distinct from every action and status colour, so a
+full cell never reads as "clickable", "warning" or "done". **Skill hues never appear outside the strip and its
+legend; status colours never appear inside it.**
+
+| Skill | Token | Hex |
+| --- | --- | --- |
+| Recognition | `skill-recognize` | `#7C9CFF` (periwinkle) |
+| Explanation | `skill-explain` | `#D58CF0` (orchid) |
+| Remediation | `skill-remediate` | `#E8956B` (copper) |
+| Verification | `skill-verify` | `#9BC88B` (sage) |
+
+Status always pairs colour with an icon or word; colour is never the only signal.
+
+### Gradients
+
+Accent only, and at most one gradient surface per screen.
+
+- `grad-primary`: `#38BDF8 → #8B5CF6`. Landing page only, as Aurora's colour stops. Aurora is the landing page's
+  one gradient surface; landing buttons stay solid.
+
+Signed-in screens use no gradients. A perfect 100/100 is marked with a check icon and the word "Verified", not a
+recoloured strip.
 
 ## 3. Typography
 
-- **Sans (UI & Reading):** `Plus Jakarta Sans` / `Inter`, system-ui, sans-serif
-- **Mono (Code, Flags, Terminal, IPs):** `JetBrains Mono`, ui-monospace, SFMono-Regular, monospace
-- **Scale:** Page title `text-2xl font-semibold tracking-tight`, Section `text-lg font-semibold`, Body `text-sm leading-relaxed`, Mono badges `text-xs font-mono`.
+- **Geist** (next/font/google) for all interface and reading text.
+- **JetBrains Mono** only for things that are literally code or machine values: code, payloads, flags, IPs,
+  hashes, keys, and scores (`n / 25` per skill, `n / 100` totals). Never for decoration or small labels.
 
-## 4. Core Shared Component Set (10 Components)
+Scale (1.25 ratio, 16px base). Sentence case everywhere.
 
-1. `AppShell` — Role-aware top nav + sidebar + user/status badge
-2. `PrimaryButton` / `ActionButton` — One main action per screen ("Continue", "Start Machine")
-3. `Card` — Clean bordered container with optional header and footer
-4. `ProgressBar` & `CompetencyMeter` — Topic progress & 4-part score (Recognition, Explanation, Remediation, Verification, 25 pts each)
-5. `StatusBadge` — Role, lab state (`starting`, `running`, `expired`), difficulty, exam mode
-6. `DataTable` — Accessible sortable/filterable table for instructor grid, users, audit log
-7. `EmptyState` — Helpful next-step guidance when no content/attempts exist
-8. `AlertBanner` — Non-leaking error messages, hint cost warnings, exam mode banner
-9. `Modal` / `Drawer` — Concept explainer drawer ("Confused? Watch this") inside tasks without leaving the room
-10. `StepStatusList` — Step-by-step lab startup status (`Creating isolated network` → `Starting target` → `Launching AttackBox` → `Ready`)
+| Role | Size / line | Weight | Tailwind |
+| --- | --- | --- | --- |
+| Display (landing only) | 56 / 60, tracking -0.03em | 600 | `text-display` |
+| Page title | 28 / 34, tracking -0.02em | 600 | `text-title` (theme token) |
+| Section title | 20 / 28 | 600 | `text-xl` |
+| Card title | 16 / 24 | 600 | `text-base` |
+| Body | 15 / 24 | 400 | `text-[15px]` |
+| Small | 13 / 20 | 400–500 | `text-[13px]` |
+| Micro (badges, legends) | 12 / 16 | 500 | `text-xs` |
 
-## 5. UX & Accessibility Rules
+Reading text (lessons, room tasks) is capped at `max-w-[68ch]`.
 
-- One primary CTA per screen.
-- New student reaches their first room within 60 seconds of signing in.
-- Concept help sits inside the task (drawer/accordion), never a separate disconnected page.
-- Visible keyboard focus (`focus-visible:ring-2`), real `<label>` elements, `cursor-pointer` on interactive controls, `prefers-reduced-motion` respected.
-- Responsive across `375px`, `768px`, `1024px`, `1440px` (everything except the split-screen lab works on mobile; lab shows clear desktop recommendation + stacked fallback on narrow screens).
+## 4. Shape, space, depth
 
+- Spacing: 4px base. Card padding 20px, page gutter 24px (16px mobile), section gap 32px.
+- Radius encodes hierarchy, not one radius for everything:
+  - controls (buttons, inputs, badges): 8px (`rounded-lg`)
+  - cards: 14px (`rounded-card`)
+  - featured panels and dialogs: 20px (`rounded-panel`)
+- Depth comes from surface steps (`canvas → surface → raised`) and 1px `line` borders, not shadows.
+  The only shadow is on overlays (dialogs, drawers, menus).
+
+## 5. Layout
+
+### App shell (signed-in)
+
+```
+┌────────────┬───────────────────────────────────────────────┐
+│ Logo       │ Topbar: page title / breadcrumbs     user menu │
+│            ├───────────────────────────────────────────────┤
+│ Nav group  │                                               │
+│  Overview  │   Page content, max-w 1200, left aligned      │
+│  Learning  │                                               │
+│  Labs      │                                               │
+│  ...       │                                               │
+│            │                                               │
+│ Role badge │                                               │
+└────────────┴───────────────────────────────────────────────┘
+ 240px fixed     fluid
+```
+
+- Breakpoints are Tailwind's `md` (768) and `lg` (1024) only. ≥1024px: fixed 240px sidebar. <1024px: top bar with
+  a menu button that opens the sidebar as a drawer.
+- Navigation is role-based (student / instructor / superadmin) but hiding items is not authorization;
+  the backend enforces access.
+- Content is left aligned. Centered layouts are only for auth, empty states and the focus shell.
+
+### Focus shell (quiz attempt)
+
+Slim top bar (title, timer, exit), no sidebar, single centered column max-w 720. Centering is allowed here
+because the page has exactly one task.
+
+### Lab shell (practice room)
+
+Full-viewport, no sidebar. Instructions left (fixed 420px, resizable later), workspace right. Below 1024px the
+workspace becomes a "Open workspace in new tab" card instead of a cramped embed.
+
+## 6. Components
+
+Built in `frontend/src/components/cv/` (new system) and `frontend/src/components/reactbits/` (vendored).
+All nine routes now use these components; the legacy `components/ui.tsx` has been deleted.
+
+| File | Components | Status |
+| --- | --- | --- |
+| `cv/primitives.tsx` | `Button`, `ButtonLink`, `Badge`, `Card`, `Alert`, `EmptyState`, `Skeleton`, `PageHeader`, `inputClass` | Built |
+| `cv/CompetencyStrip.tsx` | `CompetencyStrip` (contract below) | Built |
+| `cv/AppShell.tsx` | `AppShell` with role-aware sidebar, mobile drawer | Built |
+| `cv/data.tsx` | `Tabs`, `TabPanel`, `Table`, `SearchInput`, `Field` | Built |
+| `cv/Drawer.tsx`, `cv/Dialog.tsx`, `cv/CenteredShell.tsx` | Side drawer, confirm dialog, single-purpose centered screen | Built |
+| `reactbits/` | `Aurora`, `SpotlightCard` (landing only), `CountUp` (instructor overview only) | Vendored |
+
+Feedback after an action is an inline `Alert` next to the thing that changed. There are no toasts.
+
+### CompetencyStrip contract
+
+- Four equal-width cells in the fixed order; each is out of 25, so equal width is honest.
+- Unfilled part of a cell is the `line` track; no cell is ever hidden.
+- Sizes: `lg` (16px, dashboard hero), `md` (10px, cards, lab panel), `sm` (6px, instructor grid).
+- The total is always printed beside the strip in mono as `73 / 100`. At 100 a check icon and "Verified" appear.
+- `legend` shows each skill name and `n / 25`; show it once per screen, on the largest strip.
+- `delta` (practice room): when a score changes, print `+5 Remediation` beside the strip for 4s in an
+  `aria-live="polite"` region.
+- Exposes all values as text via `aria-label`.
+
+Button variants: `primary` (cyan fill, dark ink), `secondary` (raised fill, line border), `ghost`, `danger`.
+One primary button per view region.
+
+## 7. Motion
+
+| Interaction | Duration | Implementation |
+| --- | --- | --- |
+| Hover, press | 150ms | CSS transition on colour/background |
+| Drawer, dialog | 200ms | CSS transform + opacity |
+| Instructor overview numbers | 900ms | React Bits `CountUp` (only place it is used) |
+| Competency strip fill | 600ms ease-out | CSS width transition |
+| Landing hero | slow, continuous | React Bits `Aurora`, landing page only |
+
+- One orchestrated moment per page at most. No fade-up on every section.
+- `prefers-reduced-motion: reduce`: Aurora freezes on a still frame (it checks the media query itself). CountUp is
+  JS-driven, so its wrapper must read the media query and render the final value directly.
+- Nothing animates before the student can act: lessons, quizzes and the lab workspace render immediately.
+
+## 8. Writing
+
+- Name things the way students see them: "Practice room", "Workspace", "Target app", not "container" or "pod".
+- Buttons are verbs that name the result: "Start lab", "Submit answers", "Save reflection".
+- Errors say what happened and what to do next, without apologising.
+- Empty states invite the next action.
+
+## 9. Accessibility floor
+
+- Text contrast ≥ 4.5:1. All `ink*` tokens, status colours and skill hues pass on `canvas`, `surface` and `raised`
+  (checked 2026-12-05; rerun the check when a token changes).
+- Visible focus: 2px `primary` ring with 2px `canvas` offset on every interactive element.
+- Touch targets ≥ 40px on mobile.
+- Every form control has a visible label.
+- Competency strip exposes its values as text (`aria-label` plus a visible legend on first use per screen).

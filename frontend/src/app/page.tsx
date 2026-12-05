@@ -2,10 +2,40 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Script from "next/script";
-import { Shield, Terminal, Lock, CheckCircle2 } from "lucide-react";
+import { ShieldCheck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { UserMe } from "@/lib/types";
-import { AlertBanner, PrimaryButton } from "@/components/ui";
+import { Alert, Button, inputClass } from "@/components/cv/primitives";
+import { CompetencyStrip, SKILLS } from "@/components/cv/CompetencyStrip";
+import Aurora from "@/components/reactbits/Aurora";
+import SpotlightCard from "@/components/reactbits/SpotlightCard";
+
+const LABS = [
+  {
+    title: "SQL injection",
+    body: "Find the injectable query in a real web app, explain why it breaks, then rewrite it with parameters.",
+    mode: "Kali workspace and target app",
+  },
+  {
+    title: "Cross-site scripting",
+    body: "Plant a script through unescaped input, trace how it reaches the page, then encode the output.",
+    mode: "Kali workspace and target app",
+  },
+  {
+    title: "Cryptography",
+    body: "Hash, encrypt and exchange keys step by step, and see exactly where weak choices fail.",
+    mode: "Runs in your browser",
+  },
+];
+
+const STEP_TEXT = [
+  "Spot the flaw in a live, isolated app.",
+  "Say why it works, in your own words.",
+  "Patch the vulnerable code.",
+  "Run the attack again and show it fails.",
+];
+
+const STEP_NAME = ["Recognise", "Explain", "Fix", "Verify"];
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
@@ -138,166 +168,226 @@ export default function HomePage() {
     }
   };
 
+  const tabClass = (active: boolean) =>
+    `cv-focus min-h-9 flex-1 cursor-pointer rounded-md text-sm font-medium transition-colors duration-150 ${
+      active ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"
+    }`;
+  const labelClass = "mb-1.5 block text-[13px] font-medium text-ink";
+
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8">
+    <div className="relative min-h-screen overflow-x-hidden bg-canvas text-ink">
       {GOOGLE_CLIENT_ID ? <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" /> : null}
-      <div className="mx-auto w-full max-w-4xl grid gap-8 lg:grid-cols-2 items-center">
-        <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-teal-50 border border-teal-200 px-3 py-1 text-xs font-medium text-teal-800">
-            <Shield className="h-3.5 w-3.5" />
-            CSE-4744 Computer Security Lab · IIUC
-          </div>
-          <h1 className="mt-4 text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
-            CyberVerse Lite
-          </h1>
-          <p className="mt-3 text-base text-slate-600 leading-relaxed">
-            Learn a security concept, practise it in an isolated browser-based Kali AttackBox against real vulnerable targets, and prove you can patch it.
-          </p>
-          <ul className="mt-6 space-y-3 text-sm text-slate-700">
-            <li className="flex items-center gap-2.5">
-              <CheckCircle2 className="h-4 w-4 text-teal-700 shrink-0" />
-              <span>Calm reading materials & embedded concept explainers</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <Terminal className="h-4 w-4 text-teal-700 shrink-0" />
-              <span>Isolated per-student AttackBox + OWASP Juice Shop, SQLi & XSS targets</span>
-            </li>
-            <li className="flex items-center gap-2.5">
-              <Lock className="h-4 w-4 text-teal-700 shrink-0" />
-              <span>Four-part assessment: Recognise, Explain, Fix, Verify</span>
-            </li>
-          </ul>
-        </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <div className="mb-5 grid grid-cols-2 rounded-lg bg-slate-100 p-1 text-sm font-medium">
-            <button
-              type="button"
-              onClick={() => { setTab("student"); setError(""); }}
-              className={`cursor-pointer rounded-md py-2 transition-colors ${
-                tab === "student" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
-            >
-              IIUC Student
-            </button>
-            <button
-              type="button"
-              onClick={() => { setTab("staff"); setError(""); }}
-              className={`cursor-pointer rounded-md py-2 transition-colors ${
-                tab === "staff" ? "bg-white text-slate-900 shadow-xs" : "text-slate-600"
-              }`}
-            >
-              Instructor / Admin
-            </button>
-          </div>
-
-          {error ? <div className="mb-4"><AlertBanner tone="danger" message={error} /></div> : null}
-          {info ? <div className="mb-4"><AlertBanner tone="success" message={info} /></div> : null}
-
-          {tab === "student" ? (
-            <form onSubmit={handleStudentGoogleDev} className="space-y-4">
-              <p className="text-sm text-slate-600">
-                Sign in with your IIUC Google Workspace account (<code className="font-mono text-xs bg-slate-100 px-1 py-0.5 rounded">@iiuc.ac.bd</code>). No password is stored.
-              </p>
-              <div>
-                <label htmlFor="student-email" className="block text-xs font-medium text-slate-700 mb-1">
-                  IIUC Student Email (Dev / Google Workspace)
-                </label>
-                <input
-                  id="student-email"
-                  type="email"
-                  required
-                  value={devEmail}
-                  onChange={(e) => setDevEmail(e.target.value)}
-                  placeholder="c233125@iiuc.ac.bd"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                />
-              </div>
-              <PrimaryButton type="submit" disabled={loading} className="w-full">
-                {loading ? "Signing in..." : "Sign in with IIUC Google"}
-              </PrimaryButton>
-              {GOOGLE_CLIENT_ID ? <div ref={gsiRef} className="pt-2 flex justify-center" /> : null}
-            </form>
-          ) : (
-            <form onSubmit={handleStaffSubmit} className="space-y-4">
-              <div className="flex justify-between items-center text-xs text-slate-600">
-                <span>
-                  {staffMode === "login" ? "Staff sign in" : staffMode === "signup" ? "Request instructor account" : "Reset password"}
-                </span>
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setStaffMode(staffMode === "reset" ? "login" : "reset")}
-                    className="cursor-pointer font-medium text-slate-600 hover:underline"
-                  >
-                    {staffMode === "reset" ? "Back to sign in" : "Forgot password?"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setStaffMode(staffMode === "login" ? "signup" : "login")}
-                    className="cursor-pointer font-medium text-teal-700 hover:underline"
-                  >
-                    {staffMode === "login" ? "Need an instructor account?" : "Back to sign in"}
-                  </button>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="staff-email" className="block text-xs font-medium text-slate-700 mb-1">
-                  Email
-                </label>
-                <input
-                  id="staff-email"
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                />
-              </div>
-              {staffMode === "reset" ? (
-                <div>
-                  <label htmlFor="reset-tok" className="block text-xs font-medium text-slate-700 mb-1">
-                    Reset Token (leave blank first to request)
-                  </label>
-                  <input
-                    id="reset-tok"
-                    value={resetToken}
-                    onChange={(e) => setResetToken(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
-                  />
-                </div>
-              ) : null}
-              {staffMode !== "reset" || resetToken ? (
-                <div>
-                  <label htmlFor="staff-pw" className="block text-xs font-medium text-slate-700 mb-1">
-                    {staffMode === "reset" ? "New Password" : "Password"}
-                  </label>
-                  <input
-                    id="staff-pw"
-                    type="password"
-                    required
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                  />
-                </div>
-              ) : null}
-              <PrimaryButton type="submit" disabled={loading} className="w-full">
-                {loading
-                  ? "Please wait..."
-                  : staffMode === "login"
-                  ? "Sign in"
-                  : staffMode === "signup"
-                  ? "Create pending instructor"
-                  : resetToken
-                  ? "Confirm New Password"
-                  : "Request Reset Token"}
-              </PrimaryButton>
-            </form>
-          )}
-        </div>
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[70vh] opacity-60 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]">
+        <Aurora colorStops={["#38BDF8", "#8B5CF6", "#080D19"]} amplitude={0.8} speed={0.4} blend={0.6} />
       </div>
+
+      <header className="relative mx-auto flex max-w-[1200px] items-center justify-between px-4 py-5 sm:px-6">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-lg border border-line-strong bg-surface">
+            <ShieldCheck className="h-4.5 w-4.5 text-primary" aria-hidden="true" />
+          </span>
+          <span className="text-sm font-semibold">CyberVerse Lite</span>
+        </div>
+        <span className="text-[13px] text-ink-2">CSE-4744 Computer Security, IIUC</span>
+      </header>
+
+      <main className="relative mx-auto max-w-[1200px] px-4 sm:px-6">
+        <div className="grid gap-12 pb-16 pt-10 lg:grid-cols-[7fr_5fr] lg:gap-16 lg:pt-20">
+          <section aria-labelledby="hero-heading">
+            <h1 id="hero-heading" className="max-w-[14ch] text-[2.5rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-display">
+              Learn it. Break it safely. Fix it. Prove it.
+            </h1>
+            <p className="mt-6 max-w-[56ch] text-[17px] leading-7 text-ink-2">
+              The hands-on lab for CSE-4744. Read the concept, attack a vulnerable app in your own isolated workspace,
+              patch the code, then show the patch holds.
+            </p>
+
+            <div className="mt-12 hidden lg:block">
+              <GradingSteps />
+            </div>
+          </section>
+
+          <section aria-label="Sign in" className="lg:sticky lg:top-24 lg:self-start">
+            <div className="rounded-panel border border-line bg-surface p-6 shadow-2xl shadow-black/40">
+              <h2 className="text-lg font-semibold">Sign in</h2>
+              <div role="tablist" aria-label="Account type" className="mt-4 flex gap-1 rounded-lg border border-line p-1">
+                {(["student", "staff"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="tab"
+                    id={`tab-${t}`}
+                    aria-selected={tab === t}
+                    aria-controls="auth-panel"
+                    tabIndex={tab === t ? 0 : -1}
+                    onClick={() => { setTab(t); setError(""); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                        const next = t === "student" ? "staff" : "student";
+                        setTab(next);
+                        setError("");
+                        document.getElementById(`tab-${next}`)?.focus();
+                      }
+                    }}
+                    className={tabClass(tab === t)}
+                  >
+                    {t === "student" ? "IIUC student" : "Instructor or admin"}
+                  </button>
+                ))}
+              </div>
+
+              <div id="auth-panel" role="tabpanel" aria-labelledby={`tab-${tab}`} className="mt-5 space-y-4">
+                {error ? <Alert tone="danger">{error}</Alert> : null}
+                {info ? <Alert tone="success">{info}</Alert> : null}
+
+                {tab === "student" ? (
+                  <form onSubmit={handleStudentGoogleDev} className="space-y-4">
+                    <p className="text-[13px] leading-5 text-ink-2">
+                      Use your IIUC Google Workspace account (<span className="font-mono text-ink">@iiuc.ac.bd</span>). We
+                      don&apos;t store a password.
+                    </p>
+                    <div>
+                      <label htmlFor="student-email" className={labelClass}>
+                        Student email
+                      </label>
+                      <input
+                        id="student-email"
+                        type="email"
+                        required
+                        value={devEmail}
+                        onChange={(e) => setDevEmail(e.target.value)}
+                        placeholder="c233125@iiuc.ac.bd"
+                        className={`${inputClass} font-mono`}
+                      />
+                    </div>
+                    <Button type="submit" disabled={loading} className="w-full">
+                      {loading ? "Signing in…" : "Sign in with IIUC Google"}
+                    </Button>
+                    {GOOGLE_CLIENT_ID ? <div ref={gsiRef} className="flex justify-center pt-1" /> : null}
+                  </form>
+                ) : (
+                  <form onSubmit={handleStaffSubmit} className="space-y-4">
+                    <p className="text-[13px] text-ink-2">
+                      {staffMode === "login"
+                        ? "Sign in with your staff email and password."
+                        : staffMode === "signup"
+                        ? "Request an instructor account. A superadmin approves it before you can teach."
+                        : "Reset your password. Leave the token empty to request one."}
+                    </p>
+                    <div>
+                      <label htmlFor="staff-email" className={labelClass}>
+                        Email
+                      </label>
+                      <input id="staff-email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputClass} />
+                    </div>
+                    {staffMode === "reset" ? (
+                      <div>
+                        <label htmlFor="reset-tok" className={labelClass}>
+                          Reset token
+                        </label>
+                        <input id="reset-tok" value={resetToken} onChange={(e) => setResetToken(e.target.value)} className={`${inputClass} font-mono text-xs`} />
+                      </div>
+                    ) : null}
+                    {staffMode !== "reset" || resetToken ? (
+                      <div>
+                        <label htmlFor="staff-pw" className={labelClass}>
+                          {staffMode === "reset" ? "New password" : "Password"}
+                        </label>
+                        <input id="staff-pw" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} className={inputClass} />
+                      </div>
+                    ) : null}
+                    <Button type="submit" disabled={loading} className="w-full">
+                      {loading
+                        ? "Please wait…"
+                        : staffMode === "login"
+                        ? "Sign in"
+                        : staffMode === "signup"
+                        ? "Request account"
+                        : resetToken
+                        ? "Set new password"
+                        : "Request reset token"}
+                    </Button>
+                    <div className="flex flex-wrap justify-between gap-2 text-[13px]">
+                      <button
+                        type="button"
+                        onClick={() => setStaffMode(staffMode === "reset" ? "login" : "reset")}
+                        className="cv-focus cursor-pointer rounded text-ink-2 hover:text-ink"
+                      >
+                        {staffMode === "reset" ? "Back to sign in" : "Forgot password?"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStaffMode(staffMode === "login" ? "signup" : "login")}
+                        className="cv-focus cursor-pointer rounded text-primary hover:underline"
+                      >
+                        {staffMode === "login" ? "Request an instructor account" : "Back to sign in"}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          </section>
+
+          <div className="lg:hidden">
+            <GradingSteps />
+          </div>
+        </div>
+
+        <section aria-labelledby="labs-heading" className="border-t border-line py-16">
+          <h2 id="labs-heading" className="text-xl font-semibold">
+            Three labs, each on a real vulnerable app
+          </h2>
+          <div className="mt-6 grid gap-4 md:grid-cols-3">
+            {LABS.map((lab) => (
+              <SpotlightCard
+                key={lab.title}
+                className="rounded-card p-6"
+                spotlightColor="#38BDF8"
+                intensity={0.12}
+                style={{ "--spotlight-card-surface": "var(--color-surface)", "--spotlight-card-border": "var(--color-line)", "--spotlight-card-shadow": "none" } as React.CSSProperties}
+              >
+                <h3 className="text-base font-semibold text-ink">{lab.title}</h3>
+                <p className="mt-2 text-[13px] leading-5 text-ink-2">{lab.body}</p>
+                <p className="mt-5 text-xs text-ink-3">{lab.mode}</p>
+              </SpotlightCard>
+            ))}
+          </div>
+        </section>
+      </main>
+
+      <footer className="relative border-t border-line">
+        <div className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-2 px-4 py-6 text-[13px] text-ink-3 sm:px-6">
+          <span>CyberVerse Lite, CSE-4744 Computer Security Lab, IIUC</span>
+          <span>Runs locally. Every student gets an isolated workspace.</span>
+        </div>
+      </footer>
     </div>
   );
 }
 
+function GradingSteps() {
+  return (
+    <div>
+      <h2 className="text-[15px] font-semibold text-ink">How every lab is graded</h2>
+      <ol className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-2">
+        {SKILLS.map((skill, i) => (
+          <li key={skill.key} className="flex gap-3">
+            <span className={`font-mono text-sm font-semibold ${skill.text}`}>{i + 1}</span>
+            <span>
+              <span className="block text-sm font-medium text-ink">
+                {STEP_NAME[i]} <span className="font-normal text-ink-3">({skill.label}, 25 points)</span>
+              </span>
+              <span className="mt-0.5 block text-[13px] text-ink-2">{STEP_TEXT[i]}</span>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="mt-6 max-w-md">
+        <CompetencyStrip scores={{ recognition: 25, explanation: 18, remediation: 12, verification: 6 }} />
+        <p className="mt-2 text-xs text-ink-3">Example score, read left to right in the same order.</p>
+      </div>
+    </div>
+  );
+}

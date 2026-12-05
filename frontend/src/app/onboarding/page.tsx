@@ -2,8 +2,11 @@
 
 import React, { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api";
+import { useAction } from "@/lib/useAction";
 import type { UserMe } from "@/lib/types";
-import { AlertBanner, AppShell, Card, PrimaryButton } from "@/components/ui";
+import { CenteredShell } from "@/components/cv/CenteredShell";
+import { Field } from "@/components/cv/data";
+import { Alert, Button, Skeleton, inputClass } from "@/components/cv/primitives";
 
 const DEPARTMENTS = ["CSE", "EEE", "ETE", "CCE", "BBA", "ELL"];
 const SEMESTERS = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
@@ -13,7 +16,8 @@ export default function OnboardingPage() {
   const [name, setName] = useState("");
   const [department, setDepartment] = useState("CSE");
   const [semester, setSemester] = useState("8th");
-  const [error, setError] = useState("");
+  const [touched, setTouched] = useState(false);
+  const save = useAction();
 
   useEffect(() => {
     apiFetch<UserMe>("/api/auth/me")
@@ -26,84 +30,95 @@ export default function OnboardingPage() {
       });
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const trimmed = name.trim();
+  const nameError = trimmed.length < 2 ? "Enter your full name." : trimmed.length > 80 ? "Use 80 characters or fewer." : "";
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError("");
-    try {
-      await apiFetch("/api/auth/student/profile", {
-        method: "POST",
-        body: JSON.stringify({ name, department, semester }),
-      });
-      window.location.href = "/dashboard";
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Failed to save profile");
-    }
+    setTouched(true);
+    if (nameError) return;
+    const ok = await save.run(
+      () =>
+        apiFetch("/api/auth/student/profile", {
+          method: "POST",
+          body: JSON.stringify({ name: trimmed, department, semester }),
+        }),
+      "",
+      "Your profile wasn't saved. Try again."
+    );
+    if (ok) window.location.href = "/dashboard";
   };
 
   return (
-    <AppShell user={user} title="Complete Your Student Profile">
-      <div className="mx-auto max-w-lg">
-        <Card subtitle="Confirm your IIUC academic details to unlock CSE-4744 labs and quizzes.">
-          {error ? <div className="mb-4"><AlertBanner tone="danger" message={error} /></div> : null}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="stu-id" className="block text-xs font-medium text-slate-700 mb-1">
-                Student ID (locked from IIUC email)
-              </label>
-              <input
-                id="stu-id"
-                disabled
-                value={user?.student_profile?.student_id || ""}
-                className="w-full rounded-lg border border-slate-200 bg-slate-100 px-3 py-2 font-mono text-sm text-slate-600"
-              />
-            </div>
-            <div>
-              <label htmlFor="stu-name" className="block text-xs font-medium text-slate-700 mb-1">
-                Full Name
-              </label>
-              <input
-                id="stu-name"
-                required
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="stu-dept" className="block text-xs font-medium text-slate-700 mb-1">
-                  Department
-                </label>
-                <select
-                  id="stu-dept"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-                  {DEPARTMENTS.map((d) => <option key={d} value={d}>{d}</option>)}
-                </select>
-              </div>
-              <div>
-                <label htmlFor="stu-sem" className="block text-xs font-medium text-slate-700 mb-1">
-                  Semester
-                </label>
-                <select
-                  id="stu-sem"
-                  value={semester}
-                  onChange={(e) => setSemester(e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                >
-                  {SEMESTERS.map((s) => <option key={s} value={s}>{s}</option>)}
-                </select>
-              </div>
-            </div>
-            <PrimaryButton type="submit" className="w-full">
-              Continue to Dashboard
-            </PrimaryButton>
-          </form>
-        </Card>
-      </div>
-    </AppShell>
+    <CenteredShell title="Confirm your details" description="This unlocks the CSE-4744 labs and quizzes. It takes under a minute.">
+      {!user ? (
+        <div role="status" aria-busy="true" aria-label="Loading your profile" className="space-y-4">
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+          <Skeleton className="h-10 w-full" />
+        </div>
+      ) : (
+        <form onSubmit={submit} className="space-y-4" noValidate>
+          {save.error ? <Alert tone="danger">{save.error}</Alert> : null}
+
+          <Field label="Student ID" htmlFor="stu-id">
+            <input
+              id="stu-id"
+              readOnly
+              aria-describedby="stu-id-note"
+              value={user.student_profile?.student_id || ""}
+              className={`${inputClass} cursor-not-allowed font-mono text-ink-2`}
+            />
+            <p id="stu-id-note" className="mt-1.5 text-xs text-ink-3">
+              Taken from your IIUC email, so it can&apos;t be changed.
+            </p>
+          </Field>
+
+          <Field label="Full name" htmlFor="stu-name">
+            <input
+              id="stu-name"
+              required
+              autoComplete="name"
+              value={name}
+              aria-invalid={touched && !!nameError}
+              aria-describedby={touched && nameError ? "stu-name-err" : undefined}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => setTouched(true)}
+              className={inputClass}
+            />
+            {touched && nameError ? (
+              <p id="stu-name-err" className="mt-1.5 text-xs text-danger">
+                {nameError}
+              </p>
+            ) : null}
+          </Field>
+
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Department" htmlFor="stu-dept">
+              <select id="stu-dept" value={department} onChange={(e) => setDepartment(e.target.value)} className={inputClass}>
+                {DEPARTMENTS.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Semester" htmlFor="stu-sem">
+              <select id="stu-sem" value={semester} onChange={(e) => setSemester(e.target.value)} className={inputClass}>
+                {SEMESTERS.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </div>
+
+          <Button type="submit" disabled={save.busy} className="w-full">
+            {save.busy ? "Saving…" : "Save and continue"}
+          </Button>
+        </form>
+      )}
+    </CenteredShell>
   );
 }
-

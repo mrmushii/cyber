@@ -1,31 +1,51 @@
 @import "tailwindcss";
 
-:root {
-  --bg-canvas: #f8fafc;
-  --bg-surface: #ffffff;
-  --bg-muted: #f1f5f9;
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
-  --border-subtle: #e2e8f0;
-  --brand-primary: #0f766e;
-  --brand-primary-hover: #115e59;
+/* Design tokens: see /DESIGN.md. Legacy pages still use Tailwind's slate palette until migrated. */
+@theme {
+  --font-sans: var(--font-geist), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, SFMono-Regular, monospace;
 
-  --lab-bg: #090d12;
-  --lab-surface: #111827;
-  --lab-border: #1f2937;
-  --lab-text: #f1f5f9;
-  --lab-terminal-green: #10b981;
+  --color-canvas: #080d19;
+  --color-surface: #101827;
+  --color-raised: #172338;
+  --color-line: #22304a;
+  --color-line-strong: #34466a;
+  --color-ink: #e8eef8;
+  --color-ink-2: #a3b1c8;
+  --color-ink-3: #8094b2;
+  --color-primary: #38bdf8;
+  --color-primary-ink: #04131f;
+  --color-violet: #8b5cf6;
+  --color-success: #34d399;
+  --color-warning: #fbbf24;
+  --color-danger: #f87171;
+
+  /* Skill hues: only inside CompetencyStrip and its legend. */
+  --color-skill-recognize: #7c9cff;
+  --color-skill-explain: #d58cf0;
+  --color-skill-remediate: #e8956b;
+  --color-skill-verify: #9bc88b;
+
+  --radius-card: 14px;
+  --radius-panel: 20px;
+
+  --text-title: 1.75rem;
+  --text-title--line-height: 2.125rem;
+  --text-title--letter-spacing: -0.02em;
+
+  --text-display: 3.5rem;
+  --text-display--line-height: 1.07;
+  --text-display--letter-spacing: -0.03em;
 }
 
 body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+  background-color: var(--color-canvas);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
 }
 
-.lab-theme {
-  background-color: var(--lab-bg);
-  color: var(--lab-text);
+.cv-focus {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -34,4 +54,3 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
-
