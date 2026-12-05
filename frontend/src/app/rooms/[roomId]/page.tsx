@@ -23,6 +23,7 @@ import { CryptoWorkbench } from "@/components/CryptoWorkbench";
 import { Alert, Badge, Button, Skeleton, difficultyTone, inputClass } from "@/components/cv/primitives";
 import { CompetencyStrip, SKILLS } from "@/components/cv/CompetencyStrip";
 import { Drawer } from "@/components/cv/Drawer";
+import { InlineMarkdown } from "@/components/cv/InlineMarkdown";
 
 interface RoomDetail {
   id: number;
@@ -385,7 +386,7 @@ export default function PracticeRoomPage() {
                     </h2>
                     {open ? (
                       <div id={`task-${task.id}`} role="region" aria-labelledby={`task-h-${task.id}`} className="space-y-4 border-t border-line px-4 pb-4 pt-4">
-                        <p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-6 text-ink-2">{task.body_md}</p>
+                        <p className="max-w-[68ch] whitespace-pre-wrap text-[15px] leading-6 text-ink-2"><InlineMarkdown text={task.body_md} /></p>
                         {task.questions.map((q) => (
                           <QuestionBlock
                             key={q.id}
@@ -583,7 +584,7 @@ function QuestionBlock(props: {
     <div className="space-y-3 rounded-lg border border-line bg-surface p-4">
       <div className="flex items-start justify-between gap-3">
         <p id={`${inputId}-label`} className="text-sm font-medium text-ink">
-          {q.prompt}
+          <InlineMarkdown text={q.prompt} />
         </p>
         <span className="shrink-0 font-mono text-xs text-ink-2">
           {q.points} pts
