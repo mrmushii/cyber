@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { ExternalLink, FileText, HelpCircle, Terminal } from "lucide-react";
+import { ExternalLink, FileText, HelpCircle, Play, Terminal } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import type { ConceptItem, RoomSummary, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
 import { CompetencyStrip } from "@/components/cv/CompetencyStrip";
 import { Drawer } from "@/components/cv/Drawer";
+import { LearningCard, roomStatus } from "@/components/cv/LearningCard";
 import {
   Alert,
   Badge,
@@ -48,6 +49,12 @@ function httpsUrl(url: string | null): string | null {
   }
 }
 
+/** YouTube thumbnail for an embed URL; other hosts get a plain placeholder. */
+function videoThumb(url: string | null): string | null {
+  const id = url?.match(/^https:\/\/www\.youtube(?:-nocookie)?\.com\/embed\/([\w-]{11})/)?.[1];
+  return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : null;
+}
+
 function Embed({ url, title }: { url: string; title: string }) {
   return (
     <div className="aspect-video overflow-hidden rounded-lg border border-line bg-black">
@@ -71,6 +78,7 @@ export default function TopicPage() {
   const [roomScores, setRoomScores] = useState<Record<number, RoomSummary["competencies"]>>({});
   const [concept, setConcept] = useState<ConceptItem | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [video, setVideo] = useState<{ title: string; url: string } | null>(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -127,8 +135,44 @@ export default function TopicPage() {
                   <EmptyState title="Nothing to read yet">Your instructor hasn&apos;t added reading for this topic yet.</EmptyState>
                 </div>
               ) : (
-                <ul className="mt-4 space-y-5">
-                  {topic.materials.map((m) => (
+                <>
+                  {topic.materials.some((m) => m.type === "video" && httpsUrl(m.url)) ? (
+                    <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+                      {topic.materials
+                        .filter((m) => m.type === "video" && httpsUrl(m.url))
+                        .map((m) => {
+                          const thumb = videoThumb(m.url);
+                          return (
+                            <li key={m.id}>
+                              <LearningCard
+                                eyebrow="Video"
+                                icon={<Play className="h-4 w-4" />}
+                                title={m.title}
+                                cta="Watch"
+                                onClick={() => {
+                                  setConcept(null);
+                                  setVideo({ title: m.title, url: httpsUrl(m.url)! });
+                                  setDrawerOpen(true);
+                                }}
+                                media={
+                                  <div className="relative aspect-video bg-raised">
+                                    {thumb ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img src={thumb} alt="" loading="lazy" className="h-full w-full object-cover" />
+                                    ) : null}
+                                    <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-black/30">
+                                      <Play className="h-10 w-10 fill-white text-white" />
+                                    </span>
+                                  </div>
+                                }
+                              />
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  ) : null}
+                <ul className="mt-5 space-y-5">
+                  {topic.materials.filter((m) => !(m.type === "video" && httpsUrl(m.url))).map((m) => (
                     <li key={m.id} className="rounded-card border border-line bg-surface p-5">
                       <div className="flex items-start justify-between gap-3">
                         <h3 className="flex items-center gap-2.5 text-base font-semibold text-ink">
@@ -178,6 +222,7 @@ export default function TopicPage() {
                     </li>
                   ))}
                 </ul>
+                </>
               )}
             </section>
 
@@ -185,14 +230,20 @@ export default function TopicPage() {
               {topic.rooms.map((r) => {
                 const scores = roomScores[r.id];
                 return (
-                  <Card key={r.id} title={r.title} description="Practice room">
-                    <Badge tone={difficultyTone(r.difficulty)}>{r.difficulty}</Badge>
-                    {scores ? <CompetencyStrip scores={scores} size="sm" className="mt-4" /> : null}
-                    <ButtonLink href={`/rooms/${r.id}`} className="mt-5 w-full">
-                      <Terminal className="h-4 w-4" aria-hidden="true" />
-                      Open practice room
-                    </ButtonLink>
-                  </Card>
+                  <LearningCard
+                    key={r.id}
+                    eyebrow="Training room"
+                    icon={<Terminal className="h-4 w-4" />}
+                    title={r.title}
+                    status={scores ? roomStatus(scores.total) : undefined}
+                    href={`/rooms/${r.id}`}
+                    cta="Open practice room"
+                  >
+                    <div className="mb-3">
+                      <Badge tone={difficultyTone(r.difficulty)}>{r.difficulty}</Badge>
+                    </div>
+                    {scores ? <CompetencyStrip scores={scores} size="sm" /> : null}
+                  </LearningCard>
                 );
               })}
 
@@ -222,6 +273,7 @@ export default function TopicPage() {
                         <button
                           type="button"
                           onClick={() => {
+                            setVideo(null);
                             setConcept(c);
                             setDrawerOpen(true);
                           }}
@@ -241,8 +293,10 @@ export default function TopicPage() {
             </aside>
           </div>
 
-          <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={concept?.title ?? "Explainer"}>
-            {concept ? (
+          <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={video?.title ?? concept?.title ?? "Explainer"}>
+            {video ? (
+              <Embed url={video.url} title={video.title} />
+            ) : concept ? (
               <div>
                 {httpsUrl(concept.video_url) ? (
                   <Embed url={httpsUrl(concept.video_url)!} title={concept.title} />

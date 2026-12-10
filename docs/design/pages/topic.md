@@ -25,6 +25,9 @@ chosen).
 │                                        │  title + summary │
 └────────────────────────────────────────┴──────────────────┘
 ```
+Videos are `LearningCard`s with a YouTube thumbnail (derived from the embed URL; other hosts get a plain
+placeholder); activating one opens the same `Drawer` as the explainers. Notes and files stay as reading
+articles below the videos. Rooms in the rail are `LearningCard`s with status pill and strip.
 Right rail 320px, sticky ≥1024. Explainer rows open a `Drawer` that holds the video and summary; videos are
 no longer embedded inline.
 

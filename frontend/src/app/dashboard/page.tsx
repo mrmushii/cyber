@@ -8,6 +8,7 @@ import { parseServerTime } from "@/lib/time";
 import type { CourseItem, RoomSummary, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
 import { CompetencyStrip, SKILLS, type SkillScores } from "@/components/cv/CompetencyStrip";
+import { LearningCard, roomStatus } from "@/components/cv/LearningCard";
 import {
   Alert,
   Badge,
@@ -123,36 +124,82 @@ function Dashboard({ data }: { data: DashboardData }) {
         </section>
       </div>
 
-      <div className="mt-8 grid gap-5 lg:grid-cols-[1fr_340px]">
-        <div className="space-y-8">
+      <div className="mt-10 grid gap-8 lg:grid-cols-[1fr_340px]">
+        <div className="min-w-0 space-y-12">
+          <section aria-labelledby="rooms-heading">
+            <h2 id="rooms-heading" className="text-xl font-semibold text-ink">
+              Training rooms
+            </h2>
+            <p className="mt-0.5 text-[13px] text-ink-2">Hands-on labs: attack a target, explain it, then fix it.</p>
+            {rooms.length === 0 ? (
+              <div className="mt-4">
+                <EmptyState title="No practice rooms yet">Your instructor will open them here.</EmptyState>
+              </div>
+            ) : (
+              <ul className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {rooms.map((room) => (
+                  <li key={room.id}>
+                    <LearningCard
+                      eyebrow={room.lab_mode === "browser_crypto" ? "Browser lab" : "Attack box"}
+                      icon={room.lab_mode === "browser_crypto" ? <Monitor className="h-4 w-4" /> : <TerminalSquare className="h-4 w-4" />}
+                      title={room.title}
+                      description={room.description}
+                      status={roomStatus(room.competencies.total)}
+                      href={`/rooms/${room.id}`}
+                      cta={room.competencies.total === 0 ? "Start room" : room.competencies.total >= 100 ? "Review room" : "Resume room"}
+                    >
+                      <div className="mb-3">
+                        <Badge tone={difficultyTone(room.difficulty)}>{room.difficulty}</Badge>
+                      </div>
+                      <CompetencyStrip scores={room.competencies} size="sm" />
+                    </LearningCard>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
           {courses.map((course) => (
             <section key={course.id} aria-labelledby={`course-${course.id}`}>
               <h2 id={`course-${course.id}`} className="text-xl font-semibold text-ink">
-                {course.title}
+                Classes
               </h2>
-              <p className="mt-0.5 font-mono text-xs text-ink-3">{course.code}</p>
-              <div className="mt-4 grid gap-4 md:grid-cols-2">
-                {course.modules.map((mod) => (
-                  <Card key={mod.id} title={mod.title} description={mod.description}>
-                    <ul className="-mx-2">
-                      {mod.topics.map((topic) => (
+              <p className="mt-0.5 text-[13px] text-ink-2">
+                {course.title} <span className="font-mono text-xs text-ink-3">{course.code}</span>
+              </p>
+              {course.modules.map((mod) => (
+                <div key={mod.id} className="mt-6">
+                  <h3 className="text-sm font-semibold text-ink">{mod.title}</h3>
+                  <p className="text-[13px] text-ink-2">{mod.description}</p>
+                  <ul className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {mod.topics.map((topic) => {
+                      const topicRooms = rooms.filter((r) => r.topic_id === topic.id);
+                      const avg = topicRooms.length
+                        ? Math.round(topicRooms.reduce((sum, r) => sum + r.competencies.total, 0) / topicRooms.length)
+                        : null;
+                      return (
                         <li key={topic.id}>
-                          <Link
+                          <LearningCard
+                            eyebrow={`Class ${mod.order}.${topic.order}`}
+                            icon={<BookOpen className="h-4 w-4" />}
+                            title={topic.title}
+                            description={topic.summary}
+                            status={avg === null ? undefined : roomStatus(avg)}
                             href={`/topics/${topic.id}`}
-                            className="cv-focus group flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors duration-150 hover:bg-raised"
+                            cta="Open class"
                           >
-                            <BookOpen className="mt-0.5 h-4 w-4 shrink-0 text-ink-3 group-hover:text-primary" aria-hidden="true" />
-                            <span className="min-w-0">
-                              <span className="block text-sm font-medium text-ink">{topic.title}</span>
-                              <span className="block truncate text-[13px] text-ink-2">{topic.summary}</span>
-                            </span>
-                          </Link>
+                            <p className="text-xs text-ink-2">
+                              {topicRooms.length === 0
+                                ? "Reading and videos"
+                                : `${topicRooms.length} training ${topicRooms.length === 1 ? "room" : "rooms"} · ${avg} / 100`}
+                            </p>
+                          </LearningCard>
                         </li>
-                      ))}
-                    </ul>
-                  </Card>
-                ))}
-              </div>
+                      );
+                    })}
+                  </ul>
+                </div>
+              ))}
             </section>
           ))}
         </div>
@@ -190,41 +237,6 @@ function Dashboard({ data }: { data: DashboardData }) {
         </aside>
       </div>
 
-      <section aria-labelledby="rooms-heading" className="mt-10">
-        <h2 id="rooms-heading" className="text-xl font-semibold text-ink">
-          Practice rooms
-        </h2>
-        {rooms.length === 0 ? (
-          <div className="mt-4">
-            <EmptyState title="No practice rooms yet">Your instructor will open them here.</EmptyState>
-          </div>
-        ) : (
-          <ul className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
-            {rooms.map((room) => (
-              <li key={room.id} className="grid items-center gap-4 px-5 py-4 md:grid-cols-[1fr_minmax(220px,320px)_auto]">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">{room.title}</p>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                    <Badge tone={difficultyTone(room.difficulty)}>{room.difficulty}</Badge>
-                    <span className="inline-flex items-center gap-1 text-xs text-ink-2">
-                      {room.lab_mode === "browser_crypto" ? (
-                        <Monitor className="h-3.5 w-3.5" aria-hidden="true" />
-                      ) : (
-                        <TerminalSquare className="h-3.5 w-3.5" aria-hidden="true" />
-                      )}
-                      {modeLabel(room)}
-                    </span>
-                  </div>
-                </div>
-                <CompetencyStrip scores={room.competencies} size="sm" />
-                <ButtonLink href={`/rooms/${room.id}`} variant="secondary">
-                  Enter room
-                </ButtonLink>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
     </>
   );
 }

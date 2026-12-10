@@ -13,6 +13,7 @@ TARGET_IMAGE_MAP = {
     "sqli-box": "cyberverse-sqli-box:latest",
     "xss-box": "cyberverse-xss-box:latest",
     "juice-shop": "bkimminich/juice-shop:latest",
+    "dvwa": "cyberverse-dvwa:latest",
 }
 
 ATTACKBOX_IMAGE_MAP = {
@@ -70,9 +71,9 @@ class LabOrchestrator:
                 detach=True,
                 network=network_name,
                 environment=target_env,
-                mem_limit="512m",
+                mem_limit="1024m" if target_image_key == "dvwa" else "512m",
                 nano_cpus=500_000_000,
-                pids_limit=128,
+                pids_limit=256 if target_image_key == "dvwa" else 128,
                 privileged=False,
             )
             target_container.reload()

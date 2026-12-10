@@ -25,15 +25,18 @@ Derived values:
 │  strip md + total               │  "across N started rooms"         │
 │  [Resume room] (primary)        │                                   │
 ├─────────────────────────────────┴───────────────────────────────────┤
-│ Modules (2-col cards, topic rows → "Open")   │ Upcoming quizzes (n) │
-│                                              │ Learning check-in    │
-├──────────────────────────────────────────────┴──────────────────────┤
-│ Practice rooms: rows with title, difficulty, mode, strip sm, total, │
-│ [Enter room] (secondary)                                            │
-└──────────────────────────────────────────────────────────────────────┘
+│ Training rooms: card grid (1/2/3 cols)       │ Upcoming quizzes (n) │
+│ Classes: per module, card grid (1/2/3 cols)  │ Learning check-in    │
+└──────────────────────────────────────────────┴──────────────────────┘
 ```
+- Every class and room is a `LearningCard`: eyebrow + icon, status pill, title, 2-line description, extra
+  content (difficulty + strip sm for rooms; "N training rooms · avg / 100" for classes), and a call to action.
+  The title is the only link and is stretched over the card (one tab stop).
+- Room status from `competencies.total`: 0 Not started, 1-99 In progress, 100 Verified. A class shows the
+  average of its rooms (matched by `topic_id`); a class with no rooms has no pill.
+- Cards lift 2px and brighten on hover; disabled under `prefers-reduced-motion`.
 - The skills panel is the hero; it uses the only `lg` strip on the screen and the only legend.
-- One primary button on the screen: "Resume room". Room rows use secondary buttons.
+- One primary button on the screen: "Resume room" in the continue card. Cards use a text call to action.
 - The quiz count lives in the "Upcoming quizzes" heading; there is no stat row.
 
 ## Learning check-in
@@ -43,7 +46,7 @@ Controls: a two-option segmented radio ("Before the lab" / "After the lab") and 
 reflection". Success: inline `Alert` "Saved your before-the-lab reflection." Error: inline danger `Alert`.
 
 ## Components
-`AppShell`, `PageHeader`, `Card`, `CompetencyStrip`, `Badge`, `ButtonLink`, `Button`, `Alert`, `Skeleton`,
+`AppShell`, `PageHeader`, `Card`, `LearningCard`, `CompetencyStrip`, `Badge`, `ButtonLink`, `Button`, `Alert`, `Skeleton`,
 `EmptyState`.
 
 ## States
