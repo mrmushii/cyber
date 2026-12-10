@@ -53,7 +53,31 @@ export interface CourseItem {
     title: string;
     description: string;
     order: number;
-    topics: { id: number; title: string; summary: string; order: number }[];
+    topics: {
+      id: number;
+      title: string;
+      summary: string;
+      order: number;
+      materials: { id: number; title: string; type: string }[];
+    }[];
   }[];
 }
 
+
+/** One entry of GET /api/quizzes: a quiz, where it sits in the course, and this student's record. */
+export interface QuizCatalogItem {
+  id: number;
+  title: string;
+  topic_id: number;
+  topic_title: string;
+  module_title: string;
+  course_id: number | null;
+  course_title: string;
+  time_limit_minutes: number;
+  max_attempts: number;
+  question_count: number;
+  attempts_used: number;
+  best_score: number | null;
+  max_score: number;
+  closes_at: string | null;
+}

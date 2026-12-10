@@ -64,3 +64,27 @@ def test_seed_dvwa_sqli_is_idempotent_and_adds_room_and_materials():
         assert len(titles) == len(set(titles))
     finally:
         db.close()
+
+
+def test_quiz_catalog_lists_all_quizzes_with_placement_and_attempts(client):
+    login_dev_student(client)
+
+    catalog = client.get("/api/quizzes")
+    assert catalog.status_code == 200
+    quizzes = catalog.json()
+    assert len(quizzes) >= 1
+    q = quizzes[0]
+    assert q["course_title"] and q["topic_title"]
+    assert q["attempts_used"] == 0 and q["best_score"] is None
+    assert q["question_count"] >= 1
+
+    client.post(f"/api/quizzes/{q['id']}/attempt", json={"answers": {}})
+    after = next(x for x in client.get("/api/quizzes").json() if x["id"] == q["id"])
+    assert after["attempts_used"] == 1 and after["best_score"] == 0.0
+
+    topic = client.get("/api/courses").json()[0]["modules"][0]["topics"][0]
+    assert isinstance(topic["materials"], list)
+
+
+def test_quiz_catalog_requires_login(client):
+    assert client.get("/api/quizzes").status_code in (401, 403)

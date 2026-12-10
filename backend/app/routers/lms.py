@@ -113,7 +113,13 @@ def list_courses(
         modules_out = []
         for m in c.modules:
             topics_out = [
-                {"id": t.id, "title": t.title, "summary": t.summary, "order": t.order}
+                {
+                    "id": t.id,
+                    "title": t.title,
+                    "summary": t.summary,
+                    "order": t.order,
+                    "materials": [{"id": mat.id, "title": mat.title, "type": mat.type} for mat in t.materials],
+                }
                 for t in m.topics
             ]
             modules_out.append(
@@ -296,6 +302,42 @@ def create_concept(
     db.commit()
     db.refresh(c)
     return {"id": c.id, "slug": c.slug, "title": c.title}
+
+
+@router.get("/quizzes")
+def list_all_quizzes(
+    user: User = Depends(require_completed_student_profile),
+    _=Depends(require_permission("course:read")),
+    db: Session = Depends(get_db),
+):
+    """Every quiz with its course placement and this student's attempt record."""
+    out = []
+    for q in db.query(Quiz).all():
+        topic = db.query(Topic).filter(Topic.id == q.topic_id).first()
+        module = topic.module if topic else None
+        course = module.course if module else None
+        attempts = (
+            db.query(QuizAttempt).filter(QuizAttempt.quiz_id == q.id, QuizAttempt.student_id == user.id).all()
+        )
+        out.append(
+            {
+                "id": q.id,
+                "title": q.title,
+                "topic_id": q.topic_id,
+                "topic_title": topic.title if topic else "",
+                "module_title": module.title if module else "",
+                "course_id": course.id if course else None,
+                "course_title": course.title if course else "",
+                "time_limit_minutes": q.time_limit_minutes,
+                "max_attempts": q.max_attempts,
+                "question_count": len(q.questions),
+                "attempts_used": len(attempts),
+                "best_score": max((a.score for a in attempts), default=None),
+                "max_score": sum(qq.points for qq in q.questions),
+                "closes_at": q.closes_at.isoformat() if q.closes_at else None,
+            }
+        )
+    return out
 
 
 @router.get("/quizzes/upcoming")

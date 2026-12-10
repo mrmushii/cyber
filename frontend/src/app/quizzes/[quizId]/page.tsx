@@ -173,7 +173,7 @@ export default function QuizPage() {
               </button>
             ) : (
               <Link
-                href="/dashboard"
+                href="/quizzes"
                 className="cv-focus inline-flex min-h-10 items-center gap-1.5 rounded-lg text-[13px] text-ink-2 hover:text-ink"
               >
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
@@ -221,8 +221,8 @@ export default function QuizPage() {
                   Review answers
                 </Button>
               ) : null}
-              <ButtonLink href="/dashboard" variant="ghost">
-                Back to overview
+              <ButtonLink href="/quizzes" variant="ghost">
+                All quizzes
               </ButtonLink>
             </div>
           </section>
@@ -424,7 +424,7 @@ export default function QuizPage() {
             )}
 
             <div className="mt-8 flex flex-wrap gap-3">
-              <ButtonLink href="/dashboard">Back to overview</ButtonLink>
+              <ButtonLink href="/quizzes">All quizzes</ButtonLink>
               <Button variant="secondary" onClick={() => setPhase("intro")}>
                 {quiz.attempts_used < quiz.max_attempts ? "Take it again" : "Quiz details"}
               </Button>
@@ -442,7 +442,7 @@ export default function QuizPage() {
             <Button variant="secondary" onClick={() => setExitOpen(false)}>
               Keep going
             </Button>
-            <Button variant="danger" onClick={() => (window.location.href = "/dashboard")}>
+            <Button variant="danger" onClick={() => (window.location.href = "/quizzes")}>
               Leave without submitting
             </Button>
           </>
