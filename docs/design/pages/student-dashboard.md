@@ -18,26 +18,22 @@ Derived values:
 
 ## Layout
 ```
-┌ PageHeader: "Welcome back, {first name}"  (no action) ──────────────┐
-├─────────────────────────────────┬───────────────────────────────────┤
-│ Continue card                   │ Your four skills                  │
-│  room title, difficulty, mode   │  CompetencyStrip lg + legend      │
-│  strip md + total               │  "across N started rooms"         │
-│  [Resume room] (primary)        │                                   │
-├─────────────────────────────────┴───────────────────────────────────┤
-│ Training rooms: card grid (1/2/3 cols)       │ Upcoming quizzes (n) │
-│ Classes: per module, card grid (1/2/3 cols)  │ Learning check-in    │
-└──────────────────────────────────────────────┴──────────────────────┘
+Header: eyebrow, "Welcome back, {first name}"
+Stat tiles (4, CountUp): Rooms verified x / y · Average skill score · Classes · Quizzes open
+┌ Featured "Next room / Continue" (cover + info + primary button) ┬ Your four skills ┐
+Tabs: Classes | Training rooms (n) | Quizzes (n)
+  one card grid per tab: 1 / 2 / 3 / 4 columns at 640 / 1280 / 1536
+Learning check-in (max 28rem, bottom)
 ```
-- Every class and room is a `LearningCard`: eyebrow + icon, status pill, title, 2-line description, extra
-  content (difficulty + strip sm for rooms; "N training rooms · avg / 100" for classes), and a call to action.
-  The title is the only link and is stretched over the card (one tab stop).
-- Room status from `competencies.total`: 0 Not started, 1-99 In progress, 100 Verified. A class shows the
-  average of its rooms (matched by `topic_id`); a class with no rooms has no pill.
-- Cards lift 2px and brighten on hover; disabled under `prefers-reduced-motion`.
-- The skills panel is the hero; it uses the only `lg` strip on the screen and the only legend.
-- One primary button on the screen: "Resume room" in the continue card. Cards use a text call to action.
-- The quiz count lives in the "Upcoming quizzes" heading; there is no stat row.
+- Every class, room and quiz is a `LearningCard`: generated gradient cover (`CardCover`, colour by topic id, glyph per
+  module) with frosted chips, eyebrow, status pill, 18px title, 2-line description, extra content, text call to action.
+  The title is the only link and is stretched over the card (one tab stop). Hover: glare sheen, 4px lift, glyph zoom.
+- Room status from `competencies.total`: 0 Not started, 1-99 In progress, 100 Verified. A class shows the average of
+  its rooms (matched by `topic_id`) with a progress bar; a class with no rooms shows "Reading and videos".
+- Quiz cards: time limit chip, attempts pill, close date; call to action Start / Try again / View.
+- One primary button on the screen: "Start/Resume room" in the featured card.
+- Spacing: grid gap 24, card text padding 20, section gap 56, stat tiles gap 16.
+- Type: title 36/1.15, card title 18/1.3, body 14/1.55, eyebrows 11 uppercase +0.08em, numbers in the mono face.
 
 ## Learning check-in
 Research form, unchanged payload `{ phase: "pre" | "post", responses: { confidence: 1..5 } }`.
@@ -46,7 +42,7 @@ Controls: a two-option segmented radio ("Before the lab" / "After the lab") and 
 reflection". Success: inline `Alert` "Saved your before-the-lab reflection." Error: inline danger `Alert`.
 
 ## Components
-`AppShell`, `PageHeader`, `Card`, `LearningCard`, `CompetencyStrip`, `Badge`, `ButtonLink`, `Button`, `Alert`, `Skeleton`,
+`AppShell`, `LearningCard`, `CardCover`, shadcn `Card`/`Tabs`/`Progress`, `CountUp`, `CompetencyStrip`, `Badge`, `ButtonLink`, `Button`, `Alert`, `Skeleton`,
 `EmptyState`.
 
 ## States
@@ -56,10 +52,10 @@ reflection". Success: inline `Alert` "Saved your before-the-lab reflection." Err
 - No quizzes: "No quizzes are open right now."
 
 ## Motion
-Strip fills animate from 0 once on load. Nothing else.
+Strip fills and stat numbers animate once on load; cards glare, lift and zoom their glyph on hover. All of it is off under `prefers-reduced-motion`.
 
 ## Responsive
-≥1024 (`lg`): as drawn. <1024: single column in this order: continue, skills, quizzes, modules, rooms, check-in.
+≥1024 (`lg`): as drawn. <1024: stat tiles 2 columns, then featured, skills, tabs, check-in, each full width.
 
 ## Acceptance
 - Redirect and check-in payload unchanged.

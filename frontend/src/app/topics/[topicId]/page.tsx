@@ -8,6 +8,7 @@ import type { ConceptItem, RoomSummary, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
 import { CompetencyStrip } from "@/components/cv/CompetencyStrip";
 import { Drawer } from "@/components/cv/Drawer";
+import { CardCover, CoverChip } from "@/components/cv/CardCover";
 import { LearningCard, roomStatus } from "@/components/cv/LearningCard";
 import {
   Alert,
@@ -146,7 +147,6 @@ export default function TopicPage() {
                             <li key={m.id}>
                               <LearningCard
                                 eyebrow="Video"
-                                icon={<Play className="h-4 w-4" />}
                                 title={m.title}
                                 cta="Watch"
                                 onClick={() => {
@@ -233,15 +233,20 @@ export default function TopicPage() {
                   <LearningCard
                     key={r.id}
                     eyebrow="Training room"
-                    icon={<Terminal className="h-4 w-4" />}
                     title={r.title}
                     status={scores ? roomStatus(scores.total) : undefined}
                     href={`/rooms/${r.id}`}
                     cta="Open practice room"
+                    media={
+                      <CardCover
+                        seed={topic.id}
+                        glyph={<Terminal />}
+                        className="h-28"
+                        start={<CoverChip>{r.lab_mode === "browser_crypto" ? "Runs in browser" : "Kali + target"}</CoverChip>}
+                        end={<CoverChip>{r.difficulty}</CoverChip>}
+                      />
+                    }
                   >
-                    <div className="mb-3">
-                      <Badge tone={difficultyTone(r.difficulty)}>{r.difficulty}</Badge>
-                    </div>
                     {scores ? <CompetencyStrip scores={scores} size="sm" /> : null}
                   </LearningCard>
                 );

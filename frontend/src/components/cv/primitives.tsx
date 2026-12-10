@@ -143,7 +143,7 @@ export function EmptyState({ title, children, action }: { title: string; childre
 }
 
 export function Skeleton({ className = "" }: { className?: string }) {
-  return <div aria-hidden="true" className={`animate-pulse rounded-lg bg-raised ${className}`} />;
+  return <div aria-hidden="true" className={`animate-pulse motion-reduce:animate-none rounded-lg bg-raised ${className}`} />;
 }
 
 export function PageHeader({
