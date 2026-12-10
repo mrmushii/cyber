@@ -11,3 +11,4 @@ Covers all Section 12 commitments from `CyberVerse Lite — Project Plan v2.md`.
 | **LMS & Quizzes** | Course/module/topic hierarchy, concept library, quiz `closes_at` answer hiding, `max_attempts` enforcement, pseudonymized CSV export | `backend/tests/test_lms_content.py`, `backend/tests/test_security_isolation.py` |
 | **Frontend Build & Types** | All 9 Next.js App Router pages compile, lint, and typecheck cleanly | `cd frontend && npm run build` |
 | **Fresh Setup & Containers** | Docker Compose stack (`postgres`, `traefik`, `docker-socket-proxy`, `backend`, `frontend`) + `sqli-box`, `xss-box`, `attackbox-terminal`, `juice-shop` | `docker compose up --build` (requires running Docker daemon) |
+

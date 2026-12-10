@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, LogOut, Menu, Users, X, GraduationCap } from "lucide-react";
+import { BookOpen, ClipboardCheck, LayoutGrid, LogOut, Menu, Users, X, GraduationCap } from "lucide-react";
 import { Logo } from "@/components/cv/Logo";
 import type { UserMe } from "@/lib/types";
 import { apiFetch } from "@/lib/api";
@@ -13,11 +13,16 @@ type NavItem = { href: string; label: string; icon: React.ComponentType<{ classN
 /** Navigation by role. Hiding links is presentation only; the backend enforces access. */
 function navFor(roles: string[]): NavItem[] {
   const items: NavItem[] = [];
-  if (roles.includes("student")) items.push({ href: "/dashboard", label: "Overview", icon: LayoutGrid });
+  if (roles.includes("student"))
+    items.push(
+      { href: "/dashboard", label: "Dashboard", icon: LayoutGrid },
+      { href: "/resources", label: "Resources", icon: BookOpen },
+      { href: "/quizzes", label: "Quizzes", icon: ClipboardCheck },
+    );
   if (roles.includes("instructor") || roles.includes("superadmin"))
     items.push({ href: "/instructor", label: "Instructor", icon: GraduationCap });
   if (roles.includes("superadmin")) items.push({ href: "/admin", label: "Administration", icon: Users });
-  if (items.length === 0) items.push({ href: "/dashboard", label: "Overview", icon: LayoutGrid });
+  if (items.length === 0) items.push({ href: "/dashboard", label: "Dashboard", icon: LayoutGrid });
   return items;
 }
 

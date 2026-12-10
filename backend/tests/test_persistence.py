@@ -72,3 +72,4 @@ def test_persistence_across_engine_restart():
 
         app.dependency_overrides.clear()
         eng2.dispose()
+
