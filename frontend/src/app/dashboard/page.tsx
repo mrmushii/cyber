@@ -1,9 +1,8 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { BookOpen, Clock, Globe, KeyRound, Lock, Monitor, Network, TerminalSquare, Timer, type LucideIcon } from "lucide-react";
+import { BookOpen, Globe, KeyRound, Lock, Monitor, Network, TerminalSquare, type LucideIcon } from "lucide-react";
 import { apiFetch } from "@/lib/api";
-import { parseServerTime } from "@/lib/time";
 import type { CourseItem, RoomSummary, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
 import { CardCover, CoverChip } from "@/components/cv/CardCover";
@@ -23,7 +22,6 @@ import {
 import CountUp from "@/components/reactbits/CountUp";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 interface UpcomingQuiz {
   id: number;
@@ -110,6 +108,24 @@ function Dashboard({ data }: { data: DashboardData }) {
     rooms.find((r) => r.competencies.total > 0 && r.competencies.total < 100) ??
     rooms.find((r) => r.competencies.total === 0);
 
+  // Rooms the student has touched, unfinished first; if none yet, every room so they can start one.
+  const resumeRooms =
+    started.length > 0
+      ? [...started].sort((x, y) => Number(x.competencies.total >= 100) - Number(y.competencies.total >= 100)).slice(0, 4)
+      : rooms.slice(0, 4);
+
+  const paths = courses.flatMap((course) =>
+    course.modules.map((mod, index) => {
+      const topicIds = new Set(mod.topics.map((t) => t.id));
+      const pathRooms = rooms.filter((r) => topicIds.has(r.topic_id));
+      const avg = pathRooms.length
+        ? Math.round(pathRooms.reduce((sum, r) => sum + r.competencies.total, 0) / pathRooms.length)
+        : null;
+      const materialCount = mod.topics.reduce((n, t) => n + t.materials.length, 0);
+      return { mod, index, materialCount, avg };
+    }),
+  );
+
   const stats = [
     { label: "Rooms verified", value: verified, suffix: ` / ${rooms.length}` },
     { label: "Average skill score", value: averageTotal, suffix: " / 100" },
@@ -156,135 +172,92 @@ function Dashboard({ data }: { data: DashboardData }) {
         </Card>
       </div>
 
-      <Tabs defaultValue="classes" className="mt-14 gap-6">
-        <TabsList className="h-11 w-full max-w-md bg-surface p-1 sm:w-auto">
-          <TabsTrigger value="classes" className="px-4">Classes ({classCount})</TabsTrigger>
-          <TabsTrigger value="rooms" className="px-4">Training rooms ({rooms.length})</TabsTrigger>
-          <TabsTrigger value="quizzes" className="px-4">Quizzes ({quizzes.length})</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="classes" className="space-y-12">
-          {classCount === 0 ? (
-            <EmptyState title="No classes yet">Your instructor will add them here.</EmptyState>
-          ) : (
+      <section aria-labelledby="resume-heading" className="mt-14">
+        <div className="mb-5 flex items-end justify-between gap-4">
+          <h2 id="resume-heading" className="text-xl font-semibold tracking-[-0.01em] text-ink">
+            {started.length > 0 ? "Jump back in" : "Training rooms"}
+          </h2>
+        </div>
+        {resumeRooms.length === 0 ? (
+          <EmptyState title="No training rooms yet">Your instructor will open them here.</EmptyState>
+        ) : (
           <ul className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {courses.flatMap((course) =>
-              course.modules.flatMap((mod, mi) => {
-                const Glyph = MODULE_GLYPHS[mi % MODULE_GLYPHS.length] ?? BookOpen;
-                return mod.topics.map((topic) => {
-                  const topicRooms = rooms.filter((r) => r.topic_id === topic.id);
-                  const avg = topicRooms.length
-                    ? Math.round(topicRooms.reduce((sum, r) => sum + r.competencies.total, 0) / topicRooms.length)
-                    : null;
-                  return (
-                    <li key={topic.id}>
-                      <LearningCard
-                        eyebrow={mod.title.replace(/^\d+\s+/, "")}
-                        title={topic.title}
-                        description={topic.summary}
-                        status={avg === null ? undefined : roomStatus(avg)}
-                        href={`/topics/${topic.id}`}
-                        cta="Open class"
-                        media={<CardCover seed={topic.id} glyph={<Glyph />} start={<CoverChip>Class {mod.order}.{topic.order}</CoverChip>} />}
-                      >
-                        {avg === null ? (
-                          <p className="text-xs text-ink-3">Reading and videos</p>
-                        ) : (
-                          <div>
-                            <div className="mb-2 flex justify-between text-xs text-ink-2">
-                              <span>
-                                {topicRooms.length} training {topicRooms.length === 1 ? "room" : "rooms"}
-                              </span>
-                              <span className="font-mono tabular-nums">{avg}%</span>
-                            </div>
-                            <Progress value={avg} aria-label={`${topic.title} progress`} />
-                          </div>
-                        )}
-                      </LearningCard>
-                    </li>
-                  );
-                });
-              }),
-            )}
+            {resumeRooms.map((room) => {
+              const browser = room.lab_mode === "browser_crypto";
+              const Glyph = browser ? Monitor : TerminalSquare;
+              const total = room.competencies.total;
+              return (
+                <li key={room.id}>
+                  <LearningCard
+                    eyebrow={browser ? "Browser lab" : "Attack box"}
+                    title={room.title}
+                    description={room.description}
+                    status={roomStatus(total)}
+                    href={`/rooms/${room.id}`}
+                    cta={total === 0 ? "Start room" : total >= 100 ? "Review room" : "Resume room"}
+                    media={
+                      <CardCover
+                        seed={room.topic_id}
+                        glyph={<Glyph />}
+                        start={<CoverChip>{browser ? "Runs in browser" : "Kali + target"}</CoverChip>}
+                        end={<CoverChip>{room.difficulty}</CoverChip>}
+                      />
+                    }
+                  >
+                    <CompetencyStrip scores={room.competencies} size="sm" />
+                  </LearningCard>
+                </li>
+              );
+            })}
           </ul>
-          )}
-        </TabsContent>
+        )}
+      </section>
 
-        <TabsContent value="rooms">
-          {rooms.length === 0 ? (
-            <EmptyState title="No training rooms yet">Your instructor will open them here.</EmptyState>
-          ) : (
-            <ul className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {rooms.map((room) => {
-                const browser = room.lab_mode === "browser_crypto";
-                const Glyph = browser ? Monitor : TerminalSquare;
-                const total = room.competencies.total;
-                return (
-                  <li key={room.id}>
-                    <LearningCard
-                      eyebrow={browser ? "Browser lab" : "Attack box"}
-                      title={room.title}
-                      description={room.description}
-                      status={roomStatus(total)}
-                      href={`/rooms/${room.id}`}
-                      cta={total === 0 ? "Start room" : total >= 100 ? "Review room" : "Resume room"}
-                      media={
-                        <CardCover
-                          seed={room.topic_id}
-                          glyph={<Glyph />}
-                          start={<CoverChip>{browser ? "Runs in browser" : "Kali + target"}</CoverChip>}
-                          end={<CoverChip>{room.difficulty}</CoverChip>}
-                        />
-                      }
-                    >
-                      <CompetencyStrip scores={room.competencies} size="sm" />
-                    </LearningCard>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </TabsContent>
-
-        <TabsContent value="quizzes">
-          {quizzes.length === 0 ? (
-            <EmptyState title="No quizzes are open right now">New quizzes show up here when your instructor opens them.</EmptyState>
-          ) : (
-            <ul className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-              {quizzes.map((q) => {
-                const used = Math.min(q.attempts_used, q.max_attempts);
-                const done = used >= q.max_attempts;
-                const closes = q.closes_at ? parseServerTime(q.closes_at) : null;
-                const closesOk = closes !== null && !Number.isNaN(closes.getTime());
-                return (
-                  <li key={q.id}>
-                    <LearningCard
-                      eyebrow="Quiz"
-                      title={q.title}
-                      description={closesOk ? `Closes ${closes.toLocaleDateString()}` : "Open until your instructor closes it"}
-                      status={{ label: `${used} of ${q.max_attempts} attempts`, tone: done ? "warning" : "neutral" }}
-                      href={`/quizzes/${q.id}`}
-                      cta={done ? "View quiz" : used === 0 ? "Start quiz" : "Try again"}
-                      media={
-                        <CardCover
-                          seed={q.topic_id}
-                          glyph={<Timer />}
-                          start={
-                            <CoverChip>
-                              <Clock className="h-3 w-3" aria-hidden="true" />
-                              {q.time_limit_minutes} min
-                            </CoverChip>
-                          }
-                        />
-                      }
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </TabsContent>
-      </Tabs>
+      <section aria-labelledby="paths-heading" className="mt-14">
+        <div className="mb-5 flex items-end justify-between gap-4">
+          <h2 id="paths-heading" className="text-xl font-semibold tracking-[-0.01em] text-ink">Learning paths</h2>
+          <ButtonLink href="/resources" variant="ghost">All resources</ButtonLink>
+        </div>
+        {paths.length === 0 ? (
+          <EmptyState title="No learning paths yet">Your instructor will add them here.</EmptyState>
+        ) : (
+          <ul className="grid gap-6 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            {paths.map(({ mod, index, materialCount, avg }) => {
+              const Glyph = MODULE_GLYPHS[index % MODULE_GLYPHS.length] ?? BookOpen;
+              return (
+                <li key={mod.id}>
+                  <LearningCard
+                    eyebrow={`Path ${mod.order}`}
+                    title={mod.title.replace(/^\d+\s+/, "")}
+                    description={mod.description}
+                    status={avg === null ? undefined : roomStatus(avg)}
+                    href={`/resources#module-${mod.id}`}
+                    cta="Open path"
+                    media={
+                      <CardCover
+                        seed={mod.id}
+                        glyph={<Glyph />}
+                        start={<CoverChip>{mod.topics.length} {mod.topics.length === 1 ? "class" : "classes"}</CoverChip>}
+                        end={<CoverChip>{materialCount} {materialCount === 1 ? "resource" : "resources"}</CoverChip>}
+                      />
+                    }
+                  >
+                    {avg === null ? null : (
+                      <div>
+                        <div className="mb-2 flex justify-between text-xs text-ink-2">
+                          <span>Lab progress</span>
+                          <span className="font-mono tabular-nums">{avg}%</span>
+                        </div>
+                        <Progress value={avg} aria-label={`${mod.title} progress`} />
+                      </div>
+                    )}
+                  </LearningCard>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <section aria-label="Learning check-in" className="mt-16 max-w-md">
         <CheckInCard />

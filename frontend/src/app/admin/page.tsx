@@ -7,6 +7,7 @@ import type { CourseItem, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
 import { Dialog } from "@/components/cv/Dialog";
 import { Drawer } from "@/components/cv/Drawer";
+import { ContentManager } from "@/components/cv/content/ContentManager";
 import { Field, SearchInput, Table, TabPanel, Tabs, Td, Th, localTime, rowClass } from "@/components/cv/data";
 import { Alert, Badge, Button, EmptyState, PageHeader, Skeleton, inputClass } from "@/components/cv/primitives";
 
@@ -36,7 +37,7 @@ interface AuditItem {
   created_at: string;
 }
 
-type TabId = "users" | "labs" | "courses" | "audit";
+type TabId = "users" | "labs" | "courses" | "content" | "audit";
 
 const AUDIT_LIMIT = 200;
 
@@ -107,6 +108,7 @@ export default function AdminPage() {
               { id: "users", label: "Users", badge: pendingCount },
               { id: "labs", label: "Labs" },
               { id: "courses", label: "Courses" },
+              { id: "content", label: "Content" },
               { id: "audit", label: "Audit log" },
             ]}
           />
@@ -117,6 +119,8 @@ export default function AdminPage() {
               <LabsTab labs={labs} />
             ) : tab === "courses" ? (
               <CoursesTab courses={courses} reload={load} />
+            ) : tab === "content" ? (
+              <ContentManager courses={courses} reload={load} />
             ) : (
               <AuditTab logs={logs} />
             )}

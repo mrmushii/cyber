@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import get_settings
 from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401, F403
-from app.routers import admin, auth, labs, lms
+from app.routers import admin, auth, content_manage, labs, lms
 from app.services.seed import seed_curriculum
 from app.services.seed_dvwa import seed_dvwa_sqli
 
@@ -45,12 +45,13 @@ import re
 from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
-from app.auth.security import verify_lab_ticket
+from app.auth.security import set_lab_cookie, verify_lab_ticket
 from app.database import get_db
 from app.models.labs import LabInstance
 
 app.include_router(auth.router)
 app.include_router(lms.router)
+app.include_router(content_manage.router)
 app.include_router(labs.router)
 app.include_router(admin.router)
 
@@ -72,15 +73,7 @@ def lab_cookie_auth(
     if not lab:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lab not running")
     resp = RedirectResponse(url="/", status_code=status.HTTP_302_FOUND)
-    resp.set_cookie(
-        key="cv_lab_auth",
-        value=lab_ticket,
-        httponly=True,
-        secure=settings.cookie_secure,
-        samesite="lax",
-        max_age=7200,
-        path="/",
-    )
+    set_lab_cookie(resp, lab_ticket)
     return resp
 
 

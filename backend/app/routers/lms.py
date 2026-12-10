@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import FileResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy.orm import Session
 
 from app.auth.rbac import require_completed_student_profile, require_permission
@@ -16,6 +16,7 @@ from app.models.labs import Room
 from app.models.quizzes import Quiz, QuizAttempt, QuizQuestion
 from app.models.users import User
 from app.services.ppt_converter import convert_ppt_to_pdf
+from app.services.video_url import normalize_video_url
 
 router = APIRouter(prefix="/api", tags=["lms"])
 
@@ -43,19 +44,64 @@ class TopicCreate(BaseModel):
 
 
 class QuizQuestionCreate(BaseModel):
-    type: str = "mcq"
-    body: str
+    type: str = Field(default="mcq", pattern="^(mcq|short_answer)$")
+    body: str = Field(min_length=1, max_length=2000)
     options: list[str] | None = None
-    answer_key: str
+    answer_key: str = Field(min_length=1, max_length=500)
     explanation: str = ""
-    points: float = 5.0
+    points: float = Field(default=5.0, gt=0, le=100)
+
+    @model_validator(mode="after")
+    def _check_options(self):
+        if self.type == "mcq":
+            options = [o.strip() for o in (self.options or [])]
+            if len(options) < 2 or any(not o for o in options) or len(set(options)) != len(options):
+                raise ValueError("Multiple choice needs at least two distinct, non-empty options")
+            if self.answer_key.strip() not in options:
+                raise ValueError("The answer key must match one of the options")
+            self.options = options
+        else:
+            self.options = None
+        return self
 
 
 class QuizCreate(BaseModel):
-    title: str
-    time_limit_minutes: int = 15
-    max_attempts: int = 2
+    title: str = Field(min_length=1, max_length=200)
+    time_limit_minutes: int = Field(default=15, ge=1, le=300)
+    max_attempts: int = Field(default=2, ge=1, le=20)
+    opens_at: datetime | None = None
+    closes_at: datetime | None = None
     questions: list[QuizQuestionCreate] = []
+
+    @model_validator(mode="after")
+    def _check_window(self):
+        if self.opens_at and self.closes_at and self.closes_at <= self.opens_at:
+            raise ValueError("The closing time must be after the opening time")
+        return self
+
+
+def clean_video_url(raw: str) -> str:
+    try:
+        return normalize_video_url(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+def save_quiz_questions(db: Session, quiz: Quiz, questions: list[QuizQuestionCreate]) -> None:
+    """Replace a new quiz's questions in order."""
+    for idx, q in enumerate(questions, start=1):
+        db.add(
+            QuizQuestion(
+                quiz_id=quiz.id,
+                type=q.type,
+                body=q.body.strip(),
+                options_json=json.dumps(q.options) if q.options else None,
+                answer_key=q.answer_key.strip(),
+                explanation=q.explanation,
+                points=q.points,
+                order=idx,
+            )
+        )
 
 
 class RoomCreate(BaseModel):
@@ -108,6 +154,9 @@ def list_courses(
     db: Session = Depends(get_db),
 ):
     courses = db.query(Course).all()
+    quizzes_by_topic: dict[int, list[Quiz]] = {}
+    for qz in db.query(Quiz).all():
+        quizzes_by_topic.setdefault(qz.topic_id, []).append(qz)
     result = []
     for c in courses:
         modules_out = []
@@ -119,6 +168,7 @@ def list_courses(
                     "summary": t.summary,
                     "order": t.order,
                     "materials": [{"id": mat.id, "title": mat.title, "type": mat.type} for mat in t.materials],
+                    "quizzes": [{"id": qz.id, "title": qz.title} for qz in quizzes_by_topic.get(t.id, [])],
                 }
                 for t in m.topics
             ]
@@ -206,6 +256,8 @@ async def create_material(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Topic not found")
     if type not in ("pdf", "ppt", "video", "note"):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid material type")
+    if type == "video":
+        url = clean_video_url(url or "")
 
     settings = get_settings()
     file_key = None
@@ -297,7 +349,9 @@ def create_concept(
 ):
     if db.query(Concept).filter(Concept.slug == payload.slug).first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Concept slug already exists")
-    c = Concept(**payload.model_dump())
+    data = payload.model_dump()
+    data["video_url"] = clean_video_url(payload.video_url)
+    c = Concept(**data)
     db.add(c)
     db.commit()
     db.refresh(c)
@@ -381,22 +435,12 @@ def create_quiz(
         title=payload.title.strip(),
         time_limit_minutes=payload.time_limit_minutes,
         max_attempts=payload.max_attempts,
+        opens_at=payload.opens_at,
+        closes_at=payload.closes_at,
     )
     db.add(quiz)
     db.flush()
-    for idx, q in enumerate(payload.questions, start=1):
-        db.add(
-            QuizQuestion(
-                quiz_id=quiz.id,
-                type=q.type,
-                body=q.body,
-                options_json=json.dumps(q.options) if q.options else None,
-                answer_key=q.answer_key,
-                explanation=q.explanation,
-                points=q.points,
-                order=idx,
-            )
-        )
+    save_quiz_questions(db, quiz, payload.questions)
     db.commit()
     db.refresh(quiz)
     return {"id": quiz.id, "title": quiz.title}

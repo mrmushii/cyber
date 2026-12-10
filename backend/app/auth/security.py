@@ -42,6 +42,21 @@ def verify_session_token(token: str, max_age_seconds: int = 86400 * 7) -> int | 
         return None
 
 
+def set_lab_cookie(response, ticket: str) -> None:
+    """Set the per-lab auth cookie. The lab terminal is embedded in an iframe on another host
+    (lab-<id>.localhost inside the app page), so the browser only sends this cookie if it is
+    SameSite=None, which browsers accept only with Secure. localhost counts as a secure origin."""
+    response.set_cookie(
+        key="cv_lab_auth",
+        value=ticket,
+        httponly=True,
+        secure=True,
+        samesite="none",
+        max_age=7200,
+        path="/",
+    )
+
+
 def create_lab_ticket(user_id: int, instance_id: str) -> str:
     settings = get_settings()
     s = URLSafeTimedSerializer(settings.secret_key, salt="cyberverse-lab-ticket")

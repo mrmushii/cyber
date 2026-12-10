@@ -15,6 +15,7 @@ from app.auth.rbac import (
 )
 from app.auth.security import (
     create_lab_ticket,
+    set_lab_cookie,
     rate_limiter,
     verify_lab_ticket,
     verify_session_token,
@@ -34,7 +35,7 @@ from app.models.labs import (
 )
 from app.models.users import User
 from app.services.audit_service import record_audit
-from app.services.docker_orchestrator import orchestrator
+from app.services.docker_orchestrator import orchestrator, wait_until_routed
 from app.services.flag_service import (
     detect_shared_flag,
     generate_student_flag,
@@ -291,6 +292,7 @@ def start_lab(
         exam_mode=room.exam_mode_enabled,
         challenge_id=challenge_id,
     )
+    wait_until_routed(info["id"])
     lab = LabInstance(
         id=info["id"],
         student_id=user.id,
@@ -398,15 +400,7 @@ def lab_forward_auth(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this lab")
 
     if ticket_qs:
-        response.set_cookie(
-            key="cv_lab_auth",
-            value=ticket_qs,
-            httponly=True,
-            secure=get_settings().cookie_secure,
-            samesite="lax",
-            max_age=7200,
-            path="/",
-        )
+        set_lab_cookie(response, ticket_qs)
     response.headers["X-Lab-Student-Id"] = str(lab.student_id)
     response.headers["X-Lab-Instance-Id"] = lab.id
     return {"ok": True}

@@ -1,9 +1,11 @@
 import json
 import os
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import docker
+import httpx
 from docker.errors import DockerException
 
 from app.config import get_settings
@@ -20,6 +22,24 @@ ATTACKBOX_IMAGE_MAP = {
     "terminal": "cyberverse-attackbox-terminal:latest",
     "desktop": "kasmweb/kali-rolling-desktop:1.15.0",
 }
+
+
+def wait_until_routed(instance_id: str, timeout: float = 20.0, proxy_url: str = "http://traefik") -> bool:
+    """Block until the proxy serves lab-<id>.localhost. Traefik registers a new container a moment
+    after it starts and answers 404 until then, which would show "404 page not found" in the
+    terminal iframe. Any other status (the auth check answers 401) means the route exists. If the
+    proxy can't be reached at all (no compose stack), there is nothing to wait for."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            status = httpx.get(proxy_url, headers={"Host": f"lab-{instance_id}.localhost"}, timeout=3).status_code
+        except httpx.RequestError:
+            return False
+        if status != 404:
+            return True
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.5)
 
 
 class LabOrchestrator:

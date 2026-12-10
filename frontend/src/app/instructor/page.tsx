@@ -6,7 +6,7 @@ import { apiFetch } from "@/lib/api";
 import { useAction } from "@/lib/useAction";
 import type { CourseItem, RoomSummary, UserMe } from "@/lib/types";
 import { AppShell } from "@/components/cv/AppShell";
-import { Drawer } from "@/components/cv/Drawer";
+import { ContentManager } from "@/components/cv/content/ContentManager";
 import { Field, SearchInput, Table, TabPanel, Tabs, Td, Th, localTime, rowClass } from "@/components/cv/data";
 import { Alert, Button, buttonClass, EmptyState, PageHeader, Skeleton, inputClass } from "@/components/cv/primitives";
 import CountUp from "@/components/reactbits/CountUp";
@@ -33,7 +33,6 @@ interface QuizResultRow {
 }
 
 type TabId = "attention" | "results" | "content";
-type CreateKind = "material" | "explainer" | "room" | "quiz";
 
 const LOW = 25;
 
@@ -52,8 +51,6 @@ export default function InstructorPage() {
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [tab, setTab] = useState<TabId>("attention");
-  const [create, setCreate] = useState<CreateKind | null>(null);
-  const createAct = useAction();
 
   const load = useCallback(async () => {
     const [u, g, r, c, qr] = await Promise.all([
@@ -77,8 +74,6 @@ export default function InstructorPage() {
   }, [load]);
 
   useEffect(initial, [initial]);
-
-  const topics = useMemo(() => courses.flatMap((c) => c.modules.flatMap((m) => m.topics)), [courses]);
 
   const needsAttention = useMemo(
     () => (grid?.students ?? []).filter((s) => s.rooms.length > 0 && s.rooms.every((r) => r.total < LOW)),
@@ -126,26 +121,14 @@ export default function InstructorPage() {
             ) : tab === "results" ? (
               <Results grid={grid} quizResults={quizResults} />
             ) : (
-              <ContentTab
-                onCreate={(k) => {
-                  createAct.reset();
-                  setCreate(k);
-                }}
-              />
+              <ContentManager courses={courses} reload={load} />
             )}
           </TabPanel>
 
-          <Drawer open={create !== null} onClose={() => !createAct.busy && setCreate(null)} title={createTitle(create)}>
-            {create ? <CreateForm kind={create} topics={topics} reload={load} act={createAct} /> : null}
-          </Drawer>
         </>
       )}
     </AppShell>
   );
-}
-
-function createTitle(kind: CreateKind | null) {
-  return { material: "Add reading or video", explainer: "Add a short explainer", room: "Create a practice room", quiz: "Create a quiz" }[kind ?? "material"];
 }
 
 function Attention({
@@ -395,236 +378,5 @@ function Results({ grid, quizResults }: { grid: InstructorGrid; quizResults: Qui
         </div>
       </section>
     </div>
-  );
-}
-
-function ContentTab({ onCreate }: { onCreate: (k: CreateKind) => void }) {
-  const items: { kind: CreateKind; title: string; text: string }[] = [
-    { kind: "material", title: "Reading or video", text: "Markdown notes, a video link, or a PDF or slide deck (slides are converted to PDF)." },
-    { kind: "explainer", title: "Short explainer", text: "A 3 to 7 minute video with a written summary for the concept library." },
-    { kind: "room", title: "Practice room", text: "A new lab room attached to a topic." },
-    { kind: "quiz", title: "Quiz", text: "Short-answer questions with an answer key, attached to a topic." },
-  ];
-  return (
-    <section aria-labelledby="content-heading">
-      <h2 id="content-heading" className="text-xl font-semibold">
-        Add to the course
-      </h2>
-      <ul className="mt-4 divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
-        {items.map((i) => (
-          <li key={i.kind} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
-            <div className="max-w-[56ch]">
-              <p className="text-sm font-semibold text-ink">{i.title}</p>
-              <p className="mt-0.5 text-[13px] text-ink-2">{i.text}</p>
-            </div>
-            <Button variant="secondary" onClick={() => onCreate(i.kind)}>
-              Add {i.title.toLowerCase()}
-            </Button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function CreateForm({
-  kind,
-  topics,
-  reload,
-  act,
-}: {
-  kind: CreateKind;
-  topics: { id: number; title: string }[];
-  reload: () => Promise<void>;
-  act: ReturnType<typeof useAction>;
-}) {
-  const [fileKey, setFileKey] = useState(0);
-  const [topicId, setTopicId] = useState(String(topics[0]?.id ?? ""));
-  const [title, setTitle] = useState("");
-  const [matType, setMatType] = useState("note");
-  const [body, setBody] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [slug, setSlug] = useState("");
-  const [video, setVideo] = useState("");
-  const [diff, setDiff] = useState("beginner");
-  const [questions, setQuestions] = useState([{ body: "", answer_key: "" }]);
-
-  const needsTopic = kind !== "explainer";
-
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    let saved = false;
-    if (kind === "material") {
-      saved = await act.run(async () => {
-        const fd = new FormData();
-        fd.append("title", title);
-        fd.append("type", matType);
-        if (matType === "note") fd.append("content_md", body);
-        if (matType === "video") fd.append("url", body);
-        if ((matType === "pdf" || matType === "ppt") && file) fd.append("file", file);
-        await apiFetch(`/api/topics/${topicId}/materials`, { method: "POST", body: fd });
-        setTitle("");
-        setBody("");
-        setFile(null);
-        setFileKey((k) => k + 1);
-      }, `Added "${title}" to the topic.`);
-    } else if (kind === "explainer") {
-      saved = await act.run(async () => {
-        await apiFetch("/api/concepts", {
-          method: "POST",
-          body: JSON.stringify({ slug, title, video_url: video, summary_md: body }),
-        });
-        setSlug("");
-        setTitle("");
-        setVideo("");
-        setBody("");
-      }, `Added the explainer "${title}".`);
-    } else if (kind === "room") {
-      saved = await act.run(async () => {
-        await apiFetch(`/api/topics/${topicId}/rooms`, {
-          method: "POST",
-          body: JSON.stringify({ title, difficulty: diff }),
-        });
-        setTitle("");
-      }, `Created the practice room "${title}".`);
-    } else {
-      const filled = questions.filter((q) => q.body.trim() || q.answer_key.trim());
-      const valid = filled
-        .filter((q) => q.body.trim() && q.answer_key.trim())
-        .map((q) => ({ type: "short_answer", body: q.body, answer_key: q.answer_key, points: 5 }));
-      saved = await act.run(async () => {
-        if (valid.length === 0) throw new Error("Add at least one question with an answer key.");
-        if (valid.length !== filled.length) throw new Error("Every question needs both its text and an answer key.");
-        await apiFetch(`/api/topics/${topicId}/quizzes`, {
-          method: "POST",
-          body: JSON.stringify({ title, questions: valid }),
-        });
-        setTitle("");
-        setQuestions([{ body: "", answer_key: "" }]);
-      }, `Created the quiz "${title}".`);
-    }
-    if (saved && kind === "room") await reload().catch(() => {});
-  };
-
-  const setQ = (i: number, patch: Partial<{ body: string; answer_key: string }>) =>
-    setQuestions((qs) => qs.map((q, idx) => (idx === i ? { ...q, ...patch } : q)));
-
-  return (
-    <form onSubmit={submit} className="space-y-4">
-      {act.ok ? <Alert tone="success">{act.ok}</Alert> : null}
-      {act.error ? <Alert tone="danger">{act.error}</Alert> : null}
-
-      {needsTopic ? (
-        <Field label="Topic" htmlFor="f-topic">
-          <select id="f-topic" required value={topicId} onChange={(e) => setTopicId(e.target.value)} className={inputClass}>
-            {topics.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.title}
-              </option>
-            ))}
-          </select>
-        </Field>
-      ) : null}
-
-      {kind === "explainer" ? (
-        <Field label="Short name (used in links)" htmlFor="f-slug">
-          <input id="f-slug" required value={slug} onChange={(e) => setSlug(e.target.value)} placeholder="tls-handshake" className={`${inputClass} font-mono`} />
-        </Field>
-      ) : null}
-
-      {kind === "material" ? (
-        <Field label="Type" htmlFor="f-type">
-          <select
-            id="f-type"
-            value={matType}
-            onChange={(e) => {
-              setMatType(e.target.value);
-              setBody("");
-              setFile(null);
-              setFileKey((k) => k + 1);
-            }}
-            className={inputClass}
-          >
-            <option value="note">Markdown note</option>
-            <option value="video">Video embed link</option>
-            <option value="pdf">PDF upload</option>
-            <option value="ppt">PPT or PPTX upload</option>
-          </select>
-        </Field>
-      ) : null}
-
-      <Field label="Title" htmlFor="f-title">
-        <input id="f-title" required value={title} onChange={(e) => setTitle(e.target.value)} className={inputClass} />
-      </Field>
-
-      {kind === "material" ? (
-        matType === "pdf" || matType === "ppt" ? (
-          <Field label="File" htmlFor="f-file">
-            <input key={fileKey} id="f-file" type="file" required onChange={(e) => setFile(e.target.files?.[0] || null)} className="text-[13px] text-ink-2" />
-          </Field>
-        ) : (
-          <Field label={matType === "video" ? "Embed link (https)" : "Notes"} htmlFor="f-body">
-            {matType === "video" ? (
-              <input
-                id="f-body"
-                type="url"
-                pattern="https://.*"
-                title="Use a link that starts with https://"
-                required
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                placeholder="https://www.youtube.com/embed/..."
-                className={`${inputClass} font-mono text-xs`}
-              />
-            ) : (
-              <textarea id="f-body" rows={6} required value={body} onChange={(e) => setBody(e.target.value)} className={inputClass} />
-            )}
-          </Field>
-        )
-      ) : null}
-
-      {kind === "explainer" ? (
-        <>
-          <Field label="Video embed link (https)" htmlFor="f-video">
-            <input id="f-video" type="url" pattern="https://.*" title="Use a link that starts with https://" required value={video} onChange={(e) => setVideo(e.target.value)} placeholder="https://www.youtube.com/embed/..." className={`${inputClass} font-mono text-xs`} />
-          </Field>
-          <Field label="Summary" htmlFor="f-summary">
-            <textarea id="f-summary" rows={3} required value={body} onChange={(e) => setBody(e.target.value)} className={inputClass} />
-          </Field>
-        </>
-      ) : null}
-
-      {kind === "room" ? (
-        <Field label="Difficulty" htmlFor="f-diff">
-          <select id="f-diff" value={diff} onChange={(e) => setDiff(e.target.value)} className={inputClass}>
-            <option value="beginner">Beginner</option>
-            <option value="intermediate">Intermediate</option>
-            <option value="advanced">Advanced</option>
-          </select>
-        </Field>
-      ) : null}
-
-      {kind === "quiz" ? (
-        <fieldset className="space-y-3">
-          <legend className="text-[13px] font-medium text-ink">Questions</legend>
-          {questions.map((qq, i) => (
-            <div key={i} className="space-y-2 rounded-lg border border-line p-3">
-              <input aria-label={`Question ${i + 1}`} placeholder={`Question ${i + 1}`} value={qq.body} onChange={(e) => setQ(i, { body: e.target.value })} className={inputClass} />
-              <input aria-label={`Answer key for question ${i + 1}`} placeholder="Answer key" value={qq.answer_key} onChange={(e) => setQ(i, { answer_key: e.target.value })} className={inputClass} />
-            </div>
-          ))}
-          <Button variant="secondary" onClick={() => setQuestions((qs) => [...qs, { body: "", answer_key: "" }])}>
-            Add another question
-          </Button>
-        </fieldset>
-      ) : null}
-
-      {needsTopic && topics.length === 0 ? (
-        <Alert tone="warning">There are no topics yet. Ask a superadmin to add a course, module and topic first.</Alert>
-      ) : null}
-      <Button type="submit" disabled={act.busy || (needsTopic && !topicId)} className="w-full">
-        {act.busy ? "Saving…" : { material: "Save material", explainer: "Save explainer", room: "Create room", quiz: "Create quiz" }[kind]}
-      </Button>
-    </form>
   );
 }

@@ -59,6 +59,7 @@ export interface CourseItem {
       summary: string;
       order: number;
       materials: { id: number; title: string; type: string }[];
+      quizzes: { id: number; title: string }[];
     }[];
   }[];
 }

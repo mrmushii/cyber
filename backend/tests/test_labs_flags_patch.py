@@ -99,3 +99,20 @@ def test_per_student_flag_shared_detection_and_four_part_score(client):
     r_term = client.post(f"/api/labs/{lab['id']}/terminate")
     assert r_term.status_code == 200
 
+
+
+def test_wait_until_routed_waits_for_404_to_clear_and_skips_missing_proxy(monkeypatch):
+    import httpx
+
+    from app.services import docker_orchestrator as orch
+
+    statuses = iter([404, 404, 401])
+    monkeypatch.setattr(orch.httpx, "get", lambda *a, **k: type("R", (), {"status_code": next(statuses)})())
+    monkeypatch.setattr(orch.time, "sleep", lambda s: None)
+    assert orch.wait_until_routed("abc123def456") is True
+
+    def no_proxy(*a, **k):
+        raise httpx.ConnectError("no proxy")
+
+    monkeypatch.setattr(orch.httpx, "get", no_proxy)
+    assert orch.wait_until_routed("abc123def456") is False

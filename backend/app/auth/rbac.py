@@ -32,6 +32,7 @@ ROLE_PERMISSIONS_MAP = {
     "superadmin": ALL_PERMISSIONS,
     "instructor": [
         "course:read",
+        "course:manage",
         "material:create",
         "material:delete",
         "concept:manage",
