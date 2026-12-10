@@ -42,6 +42,13 @@
   --text-display--letter-spacing: -0.03em;
 }
 
+html {
+  scroll-padding-top: 6rem;
+  background-color: var(--color-canvas);
+  /* No rubber-band at the page ends: it exposed a flat strip above the hero gradient. */
+  overscroll-behavior-y: none;
+}
+
 body {
   background-color: var(--color-canvas);
   color: var(--color-ink);
