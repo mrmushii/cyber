@@ -9,6 +9,7 @@ from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401, F403
 from app.routers import admin, auth, labs, lms
 from app.services.seed import seed_curriculum
+from app.services.seed_dvwa import seed_dvwa_sqli
 
 
 @asynccontextmanager
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI):
     db = SessionLocal()
     try:
         seed_curriculum(db)
+        seed_dvwa_sqli(db)
     finally:
         db.close()
     yield

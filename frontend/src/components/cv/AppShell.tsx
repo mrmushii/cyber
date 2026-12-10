@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutGrid, LogOut, Menu, ShieldCheck, Users, X, GraduationCap } from "lucide-react";
+import { LayoutGrid, LogOut, Menu, Users, X, GraduationCap } from "lucide-react";
+import { Logo } from "@/components/cv/Logo";
 import type { UserMe } from "@/lib/types";
 import { apiFetch } from "@/lib/api";
 
@@ -29,13 +30,7 @@ const ROLE_LABEL: Record<string, string> = {
 function Brand() {
   return (
     <Link href="/dashboard" className="cv-focus flex items-center gap-2.5 rounded-lg">
-      <span className="grid h-8 w-8 place-items-center rounded-lg border border-line-strong bg-raised">
-        <ShieldCheck className="h-4.5 w-4.5 text-primary" aria-hidden="true" />
-      </span>
-      <span className="leading-tight">
-        <span className="block text-sm font-semibold text-ink">CyberVerse Lite</span>
-        <span className="block text-xs text-ink-3">CSE-4744</span>
-      </span>
+      <Logo sub="CSE-4744" />
     </Link>
   );
 }

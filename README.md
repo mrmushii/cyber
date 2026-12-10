@@ -34,6 +34,7 @@ cp .env.example .env
 docker build -t cyberverse-attackbox-terminal:latest ./labs/attackbox-terminal
 docker build -t cyberverse-sqli-box:latest ./labs/sqli-box
 docker build -t cyberverse-xss-box:latest ./labs/xss-box
+docker build -t cyberverse-dvwa:latest ./labs/dvwa
 docker compose up --build
 docker compose exec backend python -m app.cli create-superadmin --email superadmin@iiuc.ac.bd --password SuperSecure123!
 ```

@@ -176,9 +176,11 @@ One primary button per view region.
 | Drawer, dialog | 200ms | CSS transform + opacity |
 | Instructor overview numbers | 900ms | React Bits `CountUp` (only place it is used) |
 | Competency strip fill | 600ms ease-out | CSS width transition |
-| Landing hero | slow, continuous | React Bits `Aurora`, landing page only |
+| Landing hero | continuous | three.js network globe (`HeroGlobe`), landing page only; Aurora is a still gradient behind it |
+| Landing "How a lab works" | scroll-scrubbed | GSAP ScrollTrigger pin, desktop only, landing page only |
+| Landing reveals | 400ms once | `motion` `whileInView`, labs and features sections only |
 
-- One orchestrated moment per page at most. No fade-up on every section.
+- One orchestrated moment per page at most. No fade-up on every section. **Landing page exception (2026-12-10):** the 3D hero, the pinned lab story and two reveals are allowed because `/` is the product's front door. The landing header is a floating liquid-glass pill (translucent fill, `backdrop-blur-xl`, inner highlight), allowed on `/` only at the owner's request. Still banned there: gradient-border buttons, neon, fake window chrome. Signed-in screens use the solid sidebar. Signed-in screens keep the single-moment rule.
 - `prefers-reduced-motion: reduce`: Aurora freezes on a still frame (it checks the media query itself). CountUp is
   JS-driven, so its wrapper must read the media query and render the final value directly.
 - Nothing animates before the student can act: lessons, quizzes and the lab workspace render immediately.
@@ -198,3 +200,5 @@ One primary button per view region.
 - Touch targets ≥ 40px on mobile.
 - Every form control has a visible label.
 - Competency strip exposes its values as text (`aria-label` plus a visible legend on first use per screen).
+
+- Landing reduced motion: no canvas (static SVG globe), no pinning (steps stack), no typed or decrypted text, no reveals.

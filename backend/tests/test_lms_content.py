@@ -36,3 +36,31 @@ def test_courses_topics_concepts_and_quiz_hides_answers_before_close(client):
     r3 = client.post(f"/api/quizzes/{quiz_id}/attempt", json={"answers": {}})
     assert r3.status_code == 400
 
+
+
+def test_seed_dvwa_sqli_is_idempotent_and_adds_room_and_materials():
+    from app.models.content import Material
+    from app.models.labs import Room
+    from app.services.seed_dvwa import DVWA_ROOM_TITLE, OLD_GENERIC_VIDEO_TITLE, seed_dvwa_sqli
+    from conftest import TestingSessionLocal
+
+    db = TestingSessionLocal()
+    try:
+        seed_dvwa_sqli(db)
+        seed_dvwa_sqli(db)
+        rooms = db.query(Room).filter(Room.title == DVWA_ROOM_TITLE).all()
+        assert len(rooms) == 1
+        room = rooms[0]
+        assert [t.target_image for t in room.tasks] == ["dvwa"] * 5 + [None]
+        # per-competency points must be able to reach exactly 25 each
+        totals: dict[str, float] = {}
+        for t in room.tasks:
+            for q in t.questions:
+                totals[q.competency] = totals.get(q.competency, 0) + q.points
+        assert totals["recognition"] == 25.0 and totals["explanation"] == 25.0 and totals["remediation"] == 50.0
+        titles = [m.title for m in db.query(Material).all()]
+        assert OLD_GENERIC_VIDEO_TITLE not in titles
+        assert sum("DVWA" in t for t in titles) == 2
+        assert len(titles) == len(set(titles))
+    finally:
+        db.close()

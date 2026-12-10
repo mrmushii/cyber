@@ -2,6 +2,7 @@ import argparse
 from app.database import Base, SessionLocal, engine
 from app.models import *  # noqa: F401, F403
 from app.services.seed import create_superadmin, seed_curriculum
+from app.services.seed_dvwa import seed_dvwa_sqli
 
 
 def main() -> None:
@@ -23,6 +24,7 @@ def main() -> None:
             print(f"Superadmin ready: {user.email} (id={user.id})")
         elif args.cmd == "seed":
             seed_curriculum(db)
+            seed_dvwa_sqli(db)
             print("Seeded CSE-4744 curriculum and RBAC.")
     finally:
         db.close()

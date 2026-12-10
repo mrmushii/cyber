@@ -2,40 +2,21 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Script from "next/script";
-import { ShieldCheck } from "lucide-react";
+import { Logo } from "@/components/cv/Logo";
 import { apiFetch } from "@/lib/api";
 import type { UserMe } from "@/lib/types";
 import { Alert, Button, inputClass } from "@/components/cv/primitives";
-import { CompetencyStrip, SKILLS } from "@/components/cv/CompetencyStrip";
 import Aurora from "@/components/reactbits/Aurora";
-import SpotlightCard from "@/components/reactbits/SpotlightCard";
+import dynamic from "next/dynamic";
+import { HeroGlobe } from "@/components/landing/HeroGlobe";
+import { AURORA_STOPS } from "@/components/landing/palette";
+import { Facts, Features, FinalCta, Instructors, LabsRail } from "@/components/landing/Sections";
 
-const LABS = [
-  {
-    title: "SQL injection",
-    body: "Find the injectable query in a real web app, explain why it breaks, then rewrite it with parameters.",
-    mode: "Kali workspace and target app",
-  },
-  {
-    title: "Cross-site scripting",
-    body: "Plant a script through unescaped input, trace how it reaches the page, then encode the output.",
-    mode: "Kali workspace and target app",
-  },
-  {
-    title: "Cryptography",
-    body: "Hash, encrypt and exchange keys step by step, and see exactly where weak choices fail.",
-    mode: "Runs in your browser",
-  },
-];
-
-const STEP_TEXT = [
-  "Spot the flaw in a live, isolated app.",
-  "Say why it works, in your own words.",
-  "Patch the vulnerable code.",
-  "Run the attack again and show it fails.",
-];
-
-const STEP_NAME = ["Recognise", "Explain", "Fix", "Verify"];
+/** Below the fold: GSAP and the story panels load after the hero is interactive. */
+const LabStory = dynamic(() => import("@/components/landing/LabStory").then((m) => m.LabStory), {
+  ssr: false,
+  loading: () => <section id="how-it-works" aria-label="How a lab works" className="min-h-[640px] border-t border-line" />,
+});
 
 const GOOGLE_CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || "";
 
@@ -50,6 +31,30 @@ export default function HomePage() {
   const [info, setInfo] = useState("");
   const [loading, setLoading] = useState(false);
   const gsiRef = useRef<HTMLDivElement | null>(null);
+  const focusTimer = useRef<number | undefined>(undefined);
+  // Nav: floating pill at the top and when scrolling up; docks into a full-width bar when scrolling down.
+  const [docked, setDocked] = useState(false);
+  useEffect(() => {
+    let last = window.scrollY;
+    let frame = 0;
+    const update = () => {
+      frame = 0;
+      const y = window.scrollY;
+      if (y < 24) setDocked(false);
+      else if (y > last + 4 && y > 120) setDocked(true);
+      else if (y < last - 4) setDocked(false);
+      last = y;
+    };
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.cancelAnimationFrame(frame);
+    };
+  }, []);
+  useEffect(() => () => window.clearTimeout(focusTimer.current), []);
 
   const routeAfterLogin = (user: UserMe) => {
     if (user.status === "pending") {
@@ -168,6 +173,25 @@ export default function HomePage() {
     }
   };
 
+  /** Scrolls to the sign-in panel and moves focus into it. Optionally switches to the staff tab first. */
+  const goSignIn = (target?: "student" | "staff") => {
+    if (target) {
+      setTab(target);
+      setError("");
+    }
+    const panel = document.getElementById("sign-in");
+    if (!panel) return;
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    panel.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+    // Phones: scrolling is enough, focusing would pop the keyboard open.
+    if (window.matchMedia("(pointer: coarse)").matches) return;
+    window.clearTimeout(focusTimer.current);
+    focusTimer.current = window.setTimeout(
+      () => document.querySelector<HTMLElement>("#auth-panel input")?.focus({ preventScroll: true }),
+      smooth ? 500 : 0,
+    );
+  };
+
   const tabClass = (active: boolean) =>
     `cv-focus min-h-9 flex-1 cursor-pointer rounded-md text-sm font-medium transition-colors duration-150 ${
       active ? "bg-raised text-ink" : "text-ink-2 hover:text-ink"
@@ -175,24 +199,50 @@ export default function HomePage() {
   const labelClass = "mb-1.5 block text-[13px] font-medium text-ink";
 
   return (
-    <div className="relative min-h-screen overflow-x-hidden bg-canvas text-ink">
+    <div className="relative min-h-screen overflow-x-clip bg-canvas text-ink">
       {GOOGLE_CLIENT_ID ? <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" /> : null}
 
       <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[70vh] opacity-60 [mask-image:linear-gradient(to_bottom,black_30%,transparent)]">
-        <Aurora colorStops={["#38BDF8", "#8B5CF6", "#080D19"]} amplitude={0.8} speed={0.4} blend={0.6} />
+        <Aurora colorStops={AURORA_STOPS} amplitude={0.8} speed={0} blend={0.6} />
       </div>
 
-      <header className="relative mx-auto flex max-w-[1200px] items-center justify-between px-4 py-5 sm:px-6">
-        <div className="flex items-center gap-2.5">
-          <span className="grid h-8 w-8 place-items-center rounded-lg border border-line-strong bg-surface">
-            <ShieldCheck className="h-4.5 w-4.5 text-primary" aria-hidden="true" />
-          </span>
-          <span className="text-sm font-semibold">CyberVerse Lite</span>
+      <header className="fixed inset-x-0 top-0 z-40">
+        <div
+          data-docked={docked}
+          className={`relative mx-auto w-full overflow-hidden backdrop-blur-xl transition-[max-width,margin,border-radius,background-color,border-color,box-shadow] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] before:pointer-events-none before:absolute before:inset-0 before:bg-gradient-to-b before:from-white/[0.12] before:to-transparent before:transition-opacity before:duration-500 before:content-[''] ${
+            docked
+              ? "mt-0 max-w-[100vw] rounded-none border-b border-white/10 bg-canvas/80 shadow-[0_8px_30px_-12px_rgba(0,0,0,0.6)] before:opacity-0"
+              : "mt-4 max-w-[1100px] rounded-[28px] border border-white/15 bg-white/[0.06] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.04),0_10px_40px_-8px_rgba(0,0,0,0.55)] backdrop-saturate-150 before:opacity-100"
+          }`}
+        >
+          <div className="relative mx-auto flex h-14 max-w-[1100px] items-center justify-between pl-5 pr-2">
+            <a href="#top" aria-label="CyberVerse Lite, home" className="cv-focus rounded-full">
+              <Logo />
+            </a>
+            <nav aria-label="Sections" className="hidden items-center gap-1 text-[13px] text-ink-2 md:flex">
+              {[
+                ["#how-it-works", "How it works"],
+                ["#labs", "Labs"],
+                ["#features", "Features"],
+                ["#instructors", "Instructors"],
+              ].map(([href, label]) => (
+                <a key={href} href={href} className="cv-focus rounded-full px-3.5 py-2 transition-colors duration-150 hover:bg-white/10 hover:text-ink">
+                  {label}
+                </a>
+              ))}
+            </nav>
+            <button
+              type="button"
+              onClick={() => goSignIn()}
+              className="cv-focus inline-flex min-h-10 cursor-pointer items-center rounded-full bg-white/10 px-5 text-sm font-medium text-ink ring-1 ring-inset ring-white/20 transition-colors duration-150 hover:bg-white/20"
+            >
+              Sign in
+            </button>
+          </div>
         </div>
-        <span className="text-[13px] text-ink-2">CSE-4744 Computer Security, IIUC</span>
       </header>
 
-      <main className="relative mx-auto max-w-[1200px] px-4 sm:px-6">
+      <main id="top" className="relative mx-auto max-w-[1200px] px-4 pt-20 sm:px-6">
         <div className="grid gap-12 pb-16 pt-10 lg:grid-cols-[7fr_5fr] lg:gap-16 lg:pt-20">
           <section aria-labelledby="hero-heading">
             <h1 id="hero-heading" className="max-w-[14ch] text-[2.5rem] font-semibold leading-[1.08] tracking-[-0.03em] sm:text-display">
@@ -203,14 +253,21 @@ export default function HomePage() {
               patch the code, then show the patch holds.
             </p>
 
-            <div className="mt-12 hidden lg:block">
-              <GradingSteps />
+            <div className="mt-8 flex flex-wrap gap-3">
+              <Button onClick={() => goSignIn("student")}>Start learning</Button>
+              <a href="#how-it-works" className="cv-focus inline-flex min-h-10 items-center justify-center rounded-lg border border-line-strong bg-raised px-4 text-sm font-medium text-ink hover:border-ink-3">
+                See how it works
+              </a>
+            </div>
+
+            <div className="mt-6">
+              <HeroGlobe />
             </div>
           </section>
 
-          <section aria-label="Sign in" className="lg:sticky lg:top-24 lg:self-start">
+          <section id="sign-in" aria-labelledby="signin-heading" className="lg:sticky lg:top-24 lg:self-start">
             <div className="rounded-panel border border-line bg-surface p-6 shadow-2xl shadow-black/40">
-              <h2 className="text-lg font-semibold">Sign in</h2>
+              <h2 id="signin-heading" className="text-lg font-semibold">Sign in</h2>
               <div role="tablist" aria-label="Account type" className="mt-4 flex gap-1 rounded-lg border border-line p-1">
                 {(["student", "staff"] as const).map((t) => (
                   <button
@@ -330,31 +387,14 @@ export default function HomePage() {
             </div>
           </section>
 
-          <div className="lg:hidden">
-            <GradingSteps />
-          </div>
         </div>
 
-        <section aria-labelledby="labs-heading" className="border-t border-line py-16">
-          <h2 id="labs-heading" className="text-xl font-semibold">
-            Three labs, each on a real vulnerable app
-          </h2>
-          <div className="mt-6 grid gap-4 md:grid-cols-3">
-            {LABS.map((lab) => (
-              <SpotlightCard
-                key={lab.title}
-                className="rounded-card p-6"
-                spotlightColor="#38BDF8"
-                intensity={0.12}
-                style={{ "--spotlight-card-surface": "var(--color-surface)", "--spotlight-card-border": "var(--color-line)", "--spotlight-card-shadow": "none" } as React.CSSProperties}
-              >
-                <h3 className="text-base font-semibold text-ink">{lab.title}</h3>
-                <p className="mt-2 text-[13px] leading-5 text-ink-2">{lab.body}</p>
-                <p className="mt-5 text-xs text-ink-3">{lab.mode}</p>
-              </SpotlightCard>
-            ))}
-          </div>
-        </section>
+        <LabStory />
+        <LabsRail />
+        <Features />
+        <Facts />
+        <Instructors onStaff={() => goSignIn("staff")} />
+        <FinalCta onStart={() => goSignIn("student")} />
       </main>
 
       <footer className="relative border-t border-line">
@@ -363,31 +403,6 @@ export default function HomePage() {
           <span>Runs locally. Every student gets an isolated workspace.</span>
         </div>
       </footer>
-    </div>
-  );
-}
-
-function GradingSteps() {
-  return (
-    <div>
-      <h2 className="text-[15px] font-semibold text-ink">How every lab is graded</h2>
-      <ol className="mt-4 grid gap-x-8 gap-y-5 sm:grid-cols-2">
-        {SKILLS.map((skill, i) => (
-          <li key={skill.key} className="flex gap-3">
-            <span className={`font-mono text-sm font-semibold ${skill.text}`}>{i + 1}</span>
-            <span>
-              <span className="block text-sm font-medium text-ink">
-                {STEP_NAME[i]} <span className="font-normal text-ink-3">({skill.label}, 25 points)</span>
-              </span>
-              <span className="mt-0.5 block text-[13px] text-ink-2">{STEP_TEXT[i]}</span>
-            </span>
-          </li>
-        ))}
-      </ol>
-      <div className="mt-6 max-w-md">
-        <CompetencyStrip scores={{ recognition: 25, explanation: 18, remediation: 12, verification: 6 }} />
-        <p className="mt-2 text-xs text-ink-3">Example score, read left to right in the same order.</p>
-      </div>
     </div>
   );
 }
